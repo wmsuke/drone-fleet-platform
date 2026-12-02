@@ -62,6 +62,24 @@ while (performance.now() < deadline) {
         assert.equal(sample.battery, null);
         assert.equal(sample.flightStatus, "UNKNOWN");
       }
+      for (const type of ["RETURN_HOME", "REBOOT"]) {
+        const refusal = await fetch(`${base}/commands`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ type }),
+          signal: AbortSignal.timeout(2000),
+        });
+        assert.equal(refusal.status, 409);
+        assert.equal(
+          (await refusal.json()).error,
+          "ROS_CONFIGURATION_UNAVAILABLE",
+        );
+      }
+      const history = await fetch(`${base}/commands`, {
+        signal: AbortSignal.timeout(2000),
+      });
+      assert.equal(history.status, 200);
+      assert.deepEqual(await history.json(), []);
       await new Promise((resolve, reject) => {
         process.stdout.write(
           JSON.stringify(samples, null, 2) + "\n",
