@@ -1,10 +1,12 @@
+import { registerTaskRoutes } from "./task-routes.js";
+import type { createTaskRepository } from "@drone-fleet/database";
 import cors from "@fastify/cors";
 import { registerRosCancelRoutes } from "./ros-cancel-routes.js";
 import { registerBridgeRoutes } from "./bridge-routes.js";
 import type { BridgeRepository } from "@drone-fleet/database";
 import { registerDeploymentRoutes } from "./deployment-routes.js";
 import type { DeploymentRepository } from "./deployment-repository.js";
-import { OtaReservationError } from "./ota-reservation.js";
+import { OtaReservationError } from "./device-reservation.js";
 import { RosCommandError } from "@drone-fleet/database";
 import type { Database } from "@drone-fleet/database";
 import {
@@ -43,6 +45,8 @@ export function buildApi(
   repository: DeviceRepository,
   commandService: CommandService,
   options: {
+    taskRepository?: ReturnType<typeof createTaskRepository>;
+    taskAdmissionEnabled?: boolean;
     bridgeRepository?: BridgeRepository;
     dashboardOrigin?: string | null;
     releases?: ReleaseOptions;
@@ -56,6 +60,12 @@ export function buildApi(
   } = {},
 ): FastifyInstance {
   const app = Fastify();
+  if (options.taskRepository)
+    registerTaskRoutes(
+      app,
+      options.taskRepository,
+      options.taskAdmissionEnabled === true,
+    );
   if (options.bridgeRepository) {
     registerBridgeRoutes(app, options.bridgeRepository);
     registerRosCancelRoutes(app, options.bridgeRepository.cancellations);

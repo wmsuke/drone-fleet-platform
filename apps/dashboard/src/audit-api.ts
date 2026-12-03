@@ -21,6 +21,8 @@ export const auditActions = [
   "group.deleted",
   "membership.added",
   "membership.removed",
+  "task.accepted",
+  "task.state_changed",
   "command.accepted",
   "operation.accepted",
   "operation.replayed",
@@ -62,7 +64,8 @@ export interface AuditItem {
     | "operation"
     | "alert"
     | "release"
-    | "deployment";
+    | "deployment"
+    | "task";
   targetId: string | null;
   result: "SUCCEEDED" | "REJECTED" | "FAILED";
   requestId: string | null;
@@ -125,6 +128,7 @@ function valid(v: unknown): v is AuditItem {
           "alert-evaluator",
           "operation-evaluator",
           "ota-worker",
+          "task-worker",
         ].includes(v.actorId)) &&
     typeof v.action === "string" &&
     auditActions.some((a) => a === v.action) &&
@@ -137,6 +141,7 @@ function valid(v: unknown): v is AuditItem {
       "alert",
       "release",
       "deployment",
+      "task",
     ].includes(v.targetKind) &&
     (v.targetId === null ||
       (typeof v.targetId === "string" &&

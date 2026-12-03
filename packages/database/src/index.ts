@@ -75,6 +75,13 @@ export {
   bridgeHealthEvents,
   bridgeActionEvents,
   simulationEvidenceEvents,
+  tasks,
+  taskAttempts,
+  taskEvents,
+  taskEvaluations,
+  taskRecoveries,
+  taskInterventions,
+  taskReservations,
 } from "./schema.js";
 export * from "./bridge.js";
 export * from "./ros-commands.js";
@@ -91,3 +98,5 @@ export {
   type OtaVerdict,
 } from "./ota-evaluation.js";
 export * from "./ros-cancels.js";
+
+export * from "./tasks.js";

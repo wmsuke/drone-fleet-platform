@@ -56,6 +56,7 @@ const routes: Record<string, [AuditEvent["action"], AuditEvent["targetKind"]]> =
       "group",
     ],
     "POST /devices/:deviceId/commands": ["command.accepted", "device"],
+    "POST /tasks": ["task.accepted", "task"],
     "POST /fleet-operations": ["operation.accepted", "operation"],
     "POST /alerts/:alertId/acknowledge": ["alert.acknowledged", "alert"],
   };

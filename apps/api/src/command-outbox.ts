@@ -127,7 +127,14 @@ export function createCommandOutbox(
         );
         // 試行を送信前にcommitする。クラッシュで送信済みの可能性を消さない。
         const claimed =
-          await sql`UPDATE command_outbox o SET attempts=attempts+1, next_attempt_at=${next.toISOString()}, updated_at=${at.toISOString()} FROM commands c WHERE o.command_id=c.command_id AND o.command_id=${candidate.command_id} AND c.status IN ('PENDING','SENT') AND o.expires_at > ${now().toISOString()} RETURNING o.command_id`;
+          await sql`UPDATE command_outbox o SET attempts=attempts+1, next_attempt_at=${next.toISOString()}, updated_at=${at.toISOString()} FROM commands c WHERE o.command_id=c.command_id AND o.command_id=${candidate.command_id} AND c.status IN ('PENDING','SENT') AND o.expires_at > ${now().toISOString()}
+            AND NOT EXISTS (
+              SELECT 1 FROM task_attempts a
+              WHERE a.command_id=o.command_id AND NOT EXISTS (
+                SELECT 1 FROM task_reservations r WHERE r.device_id=c.device_id AND r.task_id=a.task_id
+                  AND r.reservation_id=a.reservation_id AND r.fence=a.reservation_fence
+              )
+            ) RETURNING o.command_id`;
         if (claimed.length === 0) continue;
         let success = false;
         try {
