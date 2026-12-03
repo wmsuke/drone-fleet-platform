@@ -294,6 +294,7 @@
       "firstSampleAt": "2026-11-06T03:00:09.000Z",
       "lastSampleAt": "2026-11-06T03:00:10.000Z",
       "clockEpoch": 1,
+      "worldClockEpoch": 0,
       "yawRateMilliRadPerSecond": 0,
       "samples": [
         {
@@ -534,6 +535,7 @@
       "firstSampleAt": "2026-11-06T03:00:09.000Z",
       "lastSampleAt": "2026-11-06T03:00:10.000Z",
       "clockEpoch": 1,
+      "worldClockEpoch": 0,
       "yawRateMilliRadPerSecond": 0,
       "samples": [
         {
@@ -656,6 +658,7 @@
       "firstSampleAt": "2026-11-06T03:00:09.000Z",
       "lastSampleAt": "2026-11-06T03:00:10.000Z",
       "clockEpoch": 1,
+      "worldClockEpoch": 0,
       "yawRateMilliRadPerSecond": 0,
       "samples": [
         {

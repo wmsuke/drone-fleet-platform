@@ -38,6 +38,7 @@ class Evidence:
         state = self.state
         mode = state.vehicle.status if state.armed else "UNKNOWN"
         battery = state.battery_percentage
+        twist = observation.twist.twist
         self.slots.setdefault(sequence, {
             "sourceSequence": sequence,
             "sourceNs": stamp,
@@ -46,8 +47,11 @@ class Evidence:
             if state.active or state.last_terminal else None,
             "poseMm": scaled(observation.pose.pose.position, 1000),
             "orientationMillionths": scaled(observation.pose.pose.orientation, 1_000_000, "xyzw"),
-            "linearMmPerSecond": scaled(observation.twist.twist.linear, 1000),
-            "angularMilliRadPerSecond": scaled(observation.twist.twist.angular, 1000),
+            "linearMmPerSecond": scaled(twist.linear, 1000),
+            "angularMilliRadPerSecond": scaled(twist.angular, 1000),
+            "speedMmPerSecond": math.ceil(math.hypot(twist.linear.x, twist.linear.y,
+                                                    twist.linear.z) * 1000),
+            "yawRateMilliRadPerSecond": math.ceil(abs(twist.angular.z) * 1000),
             "batteryBasisPoints": round(battery * 10000)
             if math.isfinite(battery) and time.monotonic() - state.battery_at < 3 else None,
             "mode": mode,

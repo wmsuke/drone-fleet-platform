@@ -96,7 +96,6 @@ def odometry(message):
             with flight_state.lock:
                 invalidate_generation("ODOMETRY_INVALID")
         if observation is not None:
-            fleet_output.publish(observation)
             if flight_state is not None:
                 with flight_state.lock:
                     state = flight_state
@@ -114,6 +113,7 @@ def odometry(message):
                     state.last_sample = time.monotonic()
                     state.observe_motion(stamp, previous, state.last_sample, previous_received)
                     evidence.observe(observation, utc_text())
+            fleet_output.publish(observation)
     p, v = message.pose.pose.position, message.twist.twist.linear
     samples.append({'receivedMonotonic': time.monotonic(),
                     'stamp': message.header.stamp.sec + message.header.stamp.nanosec / 1e9,

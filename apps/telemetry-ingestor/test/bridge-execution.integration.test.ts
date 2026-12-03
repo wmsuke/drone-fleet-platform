@@ -239,12 +239,22 @@ describe.skipIf(!enabled)(
     }
     it.each([
       "continuous",
+      "rounding",
       "gap",
       "speed",
       "late",
       "contact",
       "missing-coverage",
       "conflict",
+      "evidence-speed",
+      "evidence-rounded-motion",
+      "evidence-yaw",
+      "evidence-mode",
+      "evidence-constraint",
+      "evidence-time",
+      "evidence-source",
+      "evidence-epoch",
+      "missing-slot",
     ])("evaluates a %s simulated stop window", async (window) => {
       const f = await fixture(true);
       const terminal = f.event({
@@ -257,7 +267,7 @@ describe.skipIf(!enabled)(
           ...f.evidence,
           observation: {
             timeDomain: "ROS",
-            sourceNs: 1_000_000_000,
+            sourceNs: 990_000_000,
             worldInstanceId: f.config.configuration.serverInstanceId,
           },
         },
@@ -272,7 +282,7 @@ describe.skipIf(!enabled)(
         sequence: index + 1,
         sourceNs: 1_000_000_000 + index * 100_000_000,
         receivedAt: f.time(start + index / 10).toISOString(),
-        speedMmPerSecond: 0,
+        speedMmPerSecond: window === "rounding" && index === 5 ? 50 : 0,
         yawRateMilliRadPerSecond: 0,
       }));
       const stop = {
@@ -282,9 +292,10 @@ describe.skipIf(!enabled)(
         timestamp: timestamp.toISOString(),
         terminalEventId: terminal.eventId,
         flightStatus: "HOLD",
-        speedMmPerSecond: 0,
+        speedMmPerSecond: window === "rounding" ? 50 : 0,
         yawRateMilliRadPerSecond: 0,
         clockEpoch: 1,
+        worldClockEpoch: 0,
         dwellMs: 1000,
         poseFrame: f.evidence.poseFrame,
         firstSampleAt: samples[0]!.receivedAt,
@@ -294,80 +305,134 @@ describe.skipIf(!enabled)(
       if (window === "speed") samples[5]!.speedMmPerSecond = 51;
       const event = f.event({ ...stop, samples });
       const { configuration } = f.config;
-      if (window !== "missing-coverage") {
-        for (const fromSequence of [10, 20]) {
-          const contact = window === "contact" ? "CONTACT" : "CLEAR";
-          const batch = simulationEvidenceEventSchema.parse({
-            schemaVersion: 2,
-            kind: "SIMULATION_EVIDENCE",
-            deviceId: f.id,
-            sessionId: f.config.sessionId,
-            journalId: f.config.journalId,
-            eventId: randomUUID(),
-            timestamp: timestamp.toISOString(),
-            sequence: fromSequence,
-            serverInstanceId: configuration.serverInstanceId,
-            configurationId: f.config.configurationId,
-            adapterConfigurationId: configuration.adapterConfigurationId,
-            inputOverflow: false,
-            batch: {
-              worldInstanceId: configuration.serverInstanceId,
-              clockEpoch: 0,
-              fromSequence,
-              expectedSamples: 10,
-              missingSamples: 0,
-              contactThroughNs: (fromSequence + 10) * 100_000_000,
-              contactCoverage: contact,
-              poseFrame: f.evidence.poseFrame,
-              velocityFrame: configuration.namespace.slice(1) + "/base_link",
-              samples: Array.from({ length: 10 }, (_, index) => ({
-                sourceSequence: fromSequence + index,
-                sourceNs: (fromSequence + index) * 100_000_000,
-                observedAt: f.time(start).toISOString(),
+      if (window === "missing-coverage") {
+        expect(await f.repo.save(event, timestamp)).toBeNull();
+        const pending = (await f.repo.executionState(f.commandId))!;
+        expect(pending.target.stopConfirmed).toBe(false);
+        expect(pending.target.conflicted).toBe(false);
+        expect(
+          pending.events.some(
+            (entry) => entry.message.eventId === event.eventId,
+          ),
+        ).toBe(false);
+      }
+      for (const fromSequence of [10, 20]) {
+        const contact = window === "contact" ? "CONTACT" : "CLEAR";
+        const batch = simulationEvidenceEventSchema.parse({
+          schemaVersion: 2,
+          kind: "SIMULATION_EVIDENCE",
+          deviceId: f.id,
+          sessionId: f.config.sessionId,
+          journalId: f.config.journalId,
+          eventId: randomUUID(),
+          timestamp: f.time(start + 2).toISOString(),
+          sequence: fromSequence,
+          serverInstanceId: configuration.serverInstanceId,
+          configurationId: f.config.configurationId,
+          adapterConfigurationId: configuration.adapterConfigurationId,
+          inputOverflow: false,
+          batch: {
+            worldInstanceId: configuration.serverInstanceId,
+            clockEpoch: window === "evidence-epoch" ? 1 : 0,
+            fromSequence,
+            expectedSamples: 10,
+            missingSamples:
+              window === "missing-slot" && fromSequence === 10 ? 1 : 0,
+            contactThroughNs: (fromSequence + 10) * 100_000_000,
+            contactCoverage: contact,
+            poseFrame: f.evidence.poseFrame,
+            velocityFrame: configuration.namespace.slice(1) + "/base_link",
+            samples: Array.from({ length: 10 }, (_, index) => {
+              const sequence = fromSequence + index;
+              const changed = sequence === 15;
+              return {
+                sourceSequence: sequence,
+                sourceNs:
+                  sequence * 100_000_000 +
+                  (changed && window === "evidence-source" ? 1 : 0),
+                observedAt: f
+                  .time(
+                    start +
+                      (sequence - 10) / 10 +
+                      (changed && window === "evidence-time" ? 0.4 : 0),
+                  )
+                  .toISOString(),
                 goalId: f.goalId,
                 poseMm: { x: 0, y: 0, z: 1000 },
                 orientationMillionths: { x: 0, y: 0, z: 0, w: 1_000_000 },
-                linearMmPerSecond: { x: 0, y: 0, z: 0 },
-                angularMilliRadPerSecond: { x: 0, y: 0, z: 0 },
-                batteryBasisPoints: 8200,
-                mode: "HOLD",
-                constraint: null,
-                contact,
-              })),
-            },
-          });
-          const receipt = await f.repo.save(batch, timestamp);
-          expect(receipt).toMatchObject({
-            eventId: batch.eventId,
-            status: "STORED",
-          });
-          expect(await f.repo.save(batch, f.time(start + 2))).toEqual(receipt);
-          if (window === "conflict")
-            expect(
-              await f.repo.save(
-                {
-                  ...batch,
-                  eventId: fromSequence === 10 ? batch.eventId : randomUUID(),
-                  inputOverflow: true,
+                linearMmPerSecond: {
+                  x:
+                    changed && window === "evidence-speed"
+                      ? 400
+                      : changed && window === "evidence-rounded-motion"
+                        ? 40
+                        : changed && window === "rounding"
+                          ? 35
+                          : 0,
+                  y: changed && window === "rounding" ? 36 : 0,
+                  z: 0,
                 },
-                timestamp,
-              ),
-            ).toBeNull();
-        }
+                angularMilliRadPerSecond: {
+                  x: 0,
+                  y: 0,
+                  z: changed && window === "evidence-yaw" ? 70 : 0,
+                },
+                speedMmPerSecond:
+                  changed && window === "evidence-speed"
+                    ? 400
+                    : changed && window === "evidence-rounded-motion"
+                      ? 40
+                      : changed && window === "rounding"
+                        ? 50
+                        : 0,
+                yawRateMilliRadPerSecond:
+                  changed && window === "evidence-yaw" ? 70 : 0,
+                batteryBasisPoints: 8200,
+                mode:
+                  changed && window === "evidence-mode"
+                    ? "RETURNING_HOME"
+                    : "HOLD",
+                constraint:
+                  changed && window === "evidence-constraint"
+                    ? "SENSOR_STALE"
+                    : null,
+                contact,
+              };
+            }).filter(
+              ({ sourceSequence }) =>
+                window !== "missing-slot" || sourceSequence !== 15,
+            ),
+          },
+        });
+        const receipt = await f.repo.save(batch, timestamp);
+        expect(receipt).toMatchObject({
+          eventId: batch.eventId,
+          status: "STORED",
+        });
+        expect(await f.repo.save(batch, f.time(start + 2))).toEqual(receipt);
+        if (window === "conflict")
+          expect(
+            await f.repo.save(
+              {
+                ...batch,
+                eventId: fromSequence === 10 ? batch.eventId : randomUUID(),
+                inputOverflow: true,
+              },
+              timestamp,
+            ),
+          ).toBeNull();
       }
       await f.repo.save(event, timestamp);
       const state = (await f.repo.executionState(f.commandId))!;
-      expect(state.target.stopConfirmed).toBe(window === "continuous");
+      const accepted = ["continuous", "rounding", "missing-coverage"].includes(
+        window,
+      );
+      expect(state.target.stopConfirmed).toBe(accepted);
+      expect(state.target.conflicted).toBe(!accepted);
       expect(
         state.events.find((entry) => entry.message.eventId === event.eventId)
           ?.disposition,
-      ).toBe(
-        window === "continuous"
-          ? "APPLIED"
-          : ["contact", "missing-coverage", "conflict"].includes(window)
-            ? undefined
-            : "CONFLICT",
-      );
+      ).toBe(accepted ? "APPLIED" : "CONFLICT");
     });
     it("serves dashboard contracts, rejects unsupported operations and records reasoned cancellation", async () => {
       const f = await fixture();

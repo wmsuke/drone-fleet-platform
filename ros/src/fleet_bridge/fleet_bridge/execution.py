@@ -308,7 +308,10 @@ class Execution:
         speed = math.sqrt(sum(linear[a]**2 for a in ("x", "y", "z")))
         sampled = sample["positionReceivedAt"]
         if stop_mode == "HOLD":
-            window = self.ros.observations.hold_window(terminal["timestamp"])
+            source_ns = terminal.get("result", {}).get("observation", {}).get("sourceNs")
+            if source_ns is None:
+                return
+            window = self.ros.observations.hold_window(terminal["timestamp"], source_ns)
             if window:
                 epoch, samples = window
                 first, last = samples[0], samples[-1]
@@ -325,6 +328,7 @@ class Execution:
                     "dwellMs": min((last["sourceNs"] - first["sourceNs"]) // 1_000_000,
                                    utc_dwell),
                     "poseFrame": sample["position"]["frameId"], "clockEpoch": epoch,
+                    "worldClockEpoch": 0,
                     "firstSampleAt": first["receivedAt"], "lastSampleAt": last["receivedAt"],
                     "samples": samples})
             return

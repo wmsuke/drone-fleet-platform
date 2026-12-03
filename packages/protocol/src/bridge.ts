@@ -380,6 +380,7 @@ export const bridgeActionEventSchema = z.union([
       firstSampleAt: messageBaseSchema.shape.timestamp,
       lastSampleAt: messageBaseSchema.shape.timestamp,
       clockEpoch: metric,
+      worldClockEpoch: z.literal(0),
       samples: z
         .array(
           z
@@ -630,6 +631,8 @@ export const simulationEvidenceBatchSchema = z
             }),
             linearMmPerSecond: vector,
             angularMilliRadPerSecond: vector,
+            speedMmPerSecond: metric,
+            yawRateMilliRadPerSecond: metric,
             batteryBasisPoints: z.number().int().min(0).max(10000).nullable(),
             mode: z.enum(["HOLD", "RETURNING_HOME", "UNKNOWN"]),
             constraint: adapterRejectionReasonSchema.nullable(),

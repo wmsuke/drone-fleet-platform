@@ -44,6 +44,7 @@ const hold = {
   ...idle,
   flightStatus: "HOLD",
   clockEpoch: 1,
+  worldClockEpoch: 0,
   yawRateMilliRadPerSecond: 0,
   samples: Array.from({ length: 6 }, (_, index) => ({
     sequence: index + 1,

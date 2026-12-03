@@ -214,12 +214,13 @@ class Observations:
                     "observation_qos_incompatible": sorted(self.qos_errors),
                     "observation_clock_epoch": self.epoch}
 
-    def hold_window(self, terminal_at):
+    def hold_window(self, terminal_at, terminal_source_ns=0):
         with self.guard:
             if not self.motion or self.now() - self.motion[-1][0] > 0.2:
                 return None
             window = [(received, value) for received, value in self.motion
-                      if value["receivedAt"] >= terminal_at]
+                      if value["receivedAt"] >= terminal_at
+                      and value["sourceNs"] > terminal_source_ns]
             if (not window or window[-1][0] - window[0][0] < 1
                     or window[-1][1]["sourceNs"] - window[0][1]["sourceNs"] < 1_000_000_000):
                 return None

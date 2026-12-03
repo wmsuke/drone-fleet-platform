@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
-import { and, asc, between, eq, lte, notExists, sql } from "drizzle-orm";
+import { and, asc, between, eq, lte, sql } from "drizzle-orm";
 import {
   canonicalBridgeJson,
   type BridgeActionEvent,
+  type SimulationEvidenceEvent,
 } from "@drone-fleet/protocol";
 import {
   bridgeActionEvents as events,
@@ -65,52 +66,105 @@ function validHoldWindow(message: SimulationStop) {
   );
 }
 
-async function hasSimulationStopCoverage(
+const slotNs = 100_000_000;
+const stopLimit = 50;
+
+function matchingMotion(
+  sample: SimulationEvidenceEvent["batch"]["samples"][number],
+  motion: SimulationStop["samples"][number],
+) {
+  const { x, y, z } = sample.linearMmPerSecond;
+  const axes = [Math.abs(x), Math.abs(y), Math.abs(z)];
+  const yaw = Math.abs(sample.angularMilliRadPerSecond.z);
+  // Both sources round the norm up; the saved component vector uses nearest integers.
+  const minSpeed = Math.ceil(
+    Math.hypot(...axes.map((axis) => Math.max(0, axis - 0.5))),
+  );
+  const maxSpeed = Math.ceil(Math.hypot(...axes.map((axis) => axis + 0.5)));
+  return (
+    sample.speedMmPerSecond <= stopLimit &&
+    sample.yawRateMilliRadPerSecond <= stopLimit &&
+    sample.speedMmPerSecond === motion.speedMmPerSecond &&
+    sample.yawRateMilliRadPerSecond === motion.yawRateMilliRadPerSecond &&
+    sample.speedMmPerSecond >= minSpeed &&
+    sample.speedMmPerSecond <= maxSpeed &&
+    sample.yawRateMilliRadPerSecond >= yaw &&
+    sample.yawRateMilliRadPerSecond <= yaw + 1
+  );
+}
+
+async function simulationStopCoverage(
   tx: Transaction,
   message: SimulationStop,
 ) {
-  const firstSlot = Math.floor(message.samples[0]!.sourceNs / 100_000_000);
-  const lastSlot = Math.floor(message.samples.at(-1)!.sourceNs / 100_000_000);
+  const first = message.samples[0]!.sourceNs;
+  const last = message.samples.at(-1)!.sourceNs;
+  const firstSlot = Math.floor(first / slotNs);
+  const lastSlot = Math.floor(last / slotNs);
   const start = firstSlot - (firstSlot % 10);
   const end = lastSlot - (lastSlot % 10);
-  const windows = await tx
-    .select({ message: simulationEvidenceEvents.message })
+  const batches = await tx
+    .select({
+      message: simulationEvidenceEvents.message,
+      conflicted: sql<boolean>`EXISTS (${tx
+        .select({ id: conflicts.eventId })
+        .from(conflicts)
+        .where(eq(conflicts.eventId, simulationEvidenceEvents.eventId))})`,
+    })
     .from(simulationEvidenceEvents)
     .where(
       and(
         eq(simulationEvidenceEvents.deviceId, message.deviceId),
         eq(simulationEvidenceEvents.worldInstanceId, message.serverInstanceId),
-        // The adapter never rearms the same world after a simulation clock reset.
-        eq(simulationEvidenceEvents.clockEpoch, 0),
         between(simulationEvidenceEvents.fromSequence, start, end),
-        notExists(
-          tx
-            .select({ eventId: conflicts.eventId })
-            .from(conflicts)
-            .where(eq(conflicts.eventId, simulationEvidenceEvents.eventId)),
-        ),
       ),
     );
-  if (windows.length !== (end - start) / 10 + 1) return false;
-  const samples = windows.flatMap(({ message: evidence }) => {
+  const motionByStamp = new Map(
+    message.samples.map((sample) => [sample.sourceNs, sample]),
+  );
+  for (const { message: evidence, conflicted } of batches) {
+    const { batch } = evidence;
     if (
+      conflicted ||
       evidence.inputOverflow ||
       evidence.configurationId !== message.configurationId ||
       evidence.journalId !== message.journalId ||
-      evidence.batch.contactCoverage !== "CLEAR"
+      batch.clockEpoch !== message.worldClockEpoch ||
+      batch.contactCoverage !== "CLEAR"
     )
-      return [];
-    return evidence.batch.samples.filter(
-      ({ sourceSequence }) =>
-        sourceSequence >= firstSlot && sourceSequence <= lastSlot,
+      return "CONFLICT";
+    const slots = new Map(
+      batch.samples.map((sample) => [sample.sourceSequence, sample]),
     );
-  });
-  return (
-    samples.length === lastSlot - firstSlot + 1 &&
-    samples.every(
-      ({ contact, goalId }) => contact === "CLEAR" && goalId === message.goalId,
-    )
-  );
+    for (
+      let slot = Math.max(firstSlot, batch.fromSequence);
+      slot < Math.min(lastSlot + 1, batch.fromSequence + batch.expectedSamples);
+      slot++
+    ) {
+      const sample = slots.get(slot);
+      const wholeSlot = slot * slotNs >= first && (slot + 1) * slotNs <= last;
+      // Boundary slots can select an observation outside the STOP span.
+      if (!sample || sample.sourceNs < first || sample.sourceNs > last) {
+        if (wholeSlot) return "CONFLICT";
+        continue;
+      }
+      const motion = motionByStamp.get(sample.sourceNs);
+      const lag = motion
+        ? Date.parse(motion.receivedAt) - Date.parse(sample.observedAt)
+        : NaN;
+      if (
+        !motion ||
+        !(lag >= 0 && lag <= 200) ||
+        sample.contact !== "CLEAR" ||
+        sample.goalId !== message.goalId ||
+        sample.mode !== "HOLD" ||
+        sample.constraint !== null ||
+        !matchingMotion(sample, motion)
+      )
+        return "CONFLICT";
+    }
+  }
+  return batches.length === (end - start) / 10 + 1 ? "APPLIED" : "PENDING";
 }
 
 // API受付時の不変report/configを使い、実ROS startedAtが得られたときだけ作る。
@@ -380,7 +434,7 @@ export function createBridgeExecutionRepository(db: Database) {
               (message.schemaVersion === 2 &&
                 (result.message.kind !== "EXECUTION" ||
                   result.message.schemaVersion !== 2 ||
-                  result.message.result.observation.sourceNs >
+                  result.message.result.observation.sourceNs >=
                     message.samples[0]!.sourceNs)) ||
               message.speedMmPerSecond > 50 ||
               message.dwellMs < 1000 ||
@@ -397,12 +451,12 @@ export function createBridgeExecutionRepository(db: Database) {
                 configuration.snapshot.namespace.slice(1) + "/map"
             )
               disposition = "CONFLICT";
-            else if (
-              message.schemaVersion === 2 &&
-              !(await hasSimulationStopCoverage(tx, message))
-            )
-              return null; // A late batch can provide the missing window on retry.
-            else {
+            else if (message.schemaVersion === 2) {
+              const coverage = await simulationStopCoverage(tx, message);
+              if (coverage === "PENDING") return null; // Retry when the missing batch arrives.
+              disposition = coverage;
+            }
+            if (disposition === "APPLIED") {
               await tx
                 .update(targets)
                 .set({ stopConfirmed: true })
