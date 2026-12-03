@@ -230,7 +230,7 @@ describe.skipIf(!enabled)(
         evidence,
       };
     }
-    it.each(["continuous", "gap", "speed"])(
+    it.each(["continuous", "gap", "speed", "late"])(
       "evaluates a %s simulated stop window",
       async (window) => {
         const f = await fixture(true);
@@ -245,10 +245,12 @@ describe.skipIf(!enabled)(
         expect(
           (await f.repo.executionState(f.commandId))!.target.terminalEventId,
         ).toBe(terminal.eventId);
+        const start = window === "late" ? 20.1 : 10.1;
+        const timestamp = f.time(start + 1.1);
         const samples = Array.from({ length: 11 }, (_, index) => ({
           sequence: index + 1,
           sourceNs: 1_000_000_000 + index * 100_000_000,
-          receivedAt: f.time(5.1 + index / 10).toISOString(),
+          receivedAt: f.time(start + index / 10).toISOString(),
           speedMmPerSecond: 0,
           yawRateMilliRadPerSecond: 0,
         }));
@@ -256,7 +258,7 @@ describe.skipIf(!enabled)(
           kind: "STOP_OBSERVATION",
           schemaVersion: 2,
           reason: "STOP_OBSERVED",
-          timestamp: f.time(6.2).toISOString(),
+          timestamp: timestamp.toISOString(),
           terminalEventId: terminal.eventId,
           flightStatus: "HOLD",
           speedMmPerSecond: 0,
@@ -270,7 +272,7 @@ describe.skipIf(!enabled)(
         if (window === "gap") samples.splice(3, 3);
         if (window === "speed") samples[5]!.speedMmPerSecond = 51;
         const event = f.event({ ...stop, samples });
-        await f.repo.save(event, f.time(6.2));
+        await f.repo.save(event, timestamp);
         const state = (await f.repo.executionState(f.commandId))!;
         expect(state.target.stopConfirmed).toBe(window === "continuous");
         expect(

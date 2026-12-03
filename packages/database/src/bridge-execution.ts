@@ -295,6 +295,7 @@ export function createBridgeExecutionRepository(db: Database) {
               .where(eq(events.eventId, message.terminalEventId));
             const end = Date.parse(message.lastSampleAt),
               begin = Date.parse(message.firstSampleAt);
+            const simulatedStop = message.schemaVersion === 2;
             if (
               !target.terminalEventId ||
               target.terminalEventId !== message.terminalEventId ||
@@ -317,7 +318,8 @@ export function createBridgeExecutionRepository(db: Database) {
               end > timestamp.getTime() ||
               timestamp.getTime() - end >= 3000 ||
               timestamp.getTime() - Date.parse(result.message.timestamp) >
-                5000 ||
+                (simulatedStop ? 15_000 : 5000) ||
+              (simulatedStop && timestamp > target.resultDeadline) ||
               message.poseFrame !==
                 configuration.snapshot.namespace.slice(1) + "/map"
             )

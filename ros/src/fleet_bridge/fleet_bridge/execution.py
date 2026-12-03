@@ -267,11 +267,15 @@ class Execution:
                 or value["state"] not in ("SUCCEEDED", "FAILED", "CANCELLED")):
             return
         terminal = json.loads(progress["terminalEvent"])
-        if time.time() - instant(terminal["timestamp"]) > 5:
-            return
-        sample = self.ros.observations.execution_sample()
         profile = value["configuration"]["profile"]["definition"]
         stop_mode = "HOLD" if profile["model"] == "gazebo_x3" else "IDLE"
+        # simの減速を許容しつつ、元のAction期限内で待つ。
+        stop_deadline = instant(terminal["timestamp"]) + (15 if stop_mode == "HOLD" else 5)
+        if stop_mode == "HOLD":
+            stop_deadline = min(stop_deadline, instant(value["command"]["resultDeadline"]))
+        if time.time() > stop_deadline:
+            return
+        sample = self.ros.observations.execution_sample()
         valid = (runtime and runtime.server_instance_id
                  == value["configuration"]["serverInstanceId"]
                  and runtime.configuration_id == value["configuration"]["adapterConfigurationId"]
