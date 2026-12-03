@@ -6,6 +6,9 @@ on:
       - "flight-sim/**"
       - "docs/experiments/gazebo-selection/**"
       - "scripts/test-flight-sim.sh"
+      - "scripts/test-flight-observations.sh"
+      - "scripts/verify-flight-observations.mjs"
+      - "compose.flight-observations.yaml"
       - ".github/workflows/flight-sim.yml"
   push:
     branches: [main]
@@ -13,6 +16,9 @@ on:
       - "flight-sim/**"
       - "docs/experiments/gazebo-selection/**"
       - "scripts/test-flight-sim.sh"
+      - "scripts/test-flight-observations.sh"
+      - "scripts/verify-flight-observations.mjs"
+      - "compose.flight-observations.yaml"
       - ".github/workflows/flight-sim.yml"
 
 permissions:
@@ -21,7 +27,7 @@ permissions:
 jobs:
   headless:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - run: bash scripts/test-flight-sim.sh
@@ -36,7 +42,7 @@ jobs:
 
   observations:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
       - run: bash scripts/test-flight-observations.sh

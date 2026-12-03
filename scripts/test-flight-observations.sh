@@ -40,6 +40,9 @@ docker build -f flight-sim/Dockerfile -t "$FLIGHT_SIM_IMAGE" . > "$results/sim-b
 docker build --network none -t "$ROS_BRIDGE_IMAGE" ros > "$results/bridge-build.log" 2>&1
 "${compose[@]}" up -d --wait --wait-timeout 120 postgres mqtt migrate telemetry-ingestor api \
   flight-sim flight-bridge
+"${compose[@]}" exec -T flight-sim bash -c \
+  'source /opt/ros/jazzy/setup.bash && exec python3 /opt/flight/test_observations.py' \
+  > "$results/normalization.log" 2>&1
 for attempt in 1 2; do
   "${compose[@]}" exec -T flight-sim bash -c \
     'source /opt/ros/jazzy/setup.bash && exec python3 /opt/flight/smoke.py --fleet-device gazebo-x3' \
