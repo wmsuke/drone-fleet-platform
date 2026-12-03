@@ -66,25 +66,31 @@ async function execution(id) {
   return response.body;
 }
 async function stopped(id, state) {
-  return until(
-    state + " and HOLD observed",
-    async () => {
-      const result = await execution(id);
-      if (
-        ["UNCERTAIN", "FAILED", "REJECTED"].includes(
-          result.command.executionStatus,
-        )
-      ) {
-        throw Error(JSON.stringify(result));
-      }
-      return (
-        result.command.executionStatus === state &&
-        result.target.stopConfirmed &&
-        result
-      );
-    },
-    65_000,
-  );
+  let result;
+  try {
+    return await until(
+      state + " and HOLD observed",
+      async () => {
+        result = await execution(id);
+        if (
+          ["UNCERTAIN", "FAILED", "REJECTED"].includes(
+            result.command.executionStatus,
+          )
+        ) {
+          throw Error(JSON.stringify(result));
+        }
+        return (
+          result.command.executionStatus === state &&
+          result.target.stopConfirmed &&
+          result
+        );
+      },
+      65_000,
+    );
+  } catch (error) {
+    process.stderr.write(JSON.stringify({ lastExecution: result }) + "\n");
+    throw error;
+  }
 }
 
 const cancelledId = await start();

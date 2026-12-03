@@ -84,7 +84,7 @@ def odometry(message):
         observation = normalize_odometry(message, fleet_frame)
         if observation is None and flight_state is not None:
             with flight_state.lock:
-                flight_state.invalidate_generation()
+                flight_state.invalidate_generation("ODOMETRY_INVALID")
         if observation is not None:
             fleet_output.publish(observation)
             if flight_state is not None:
@@ -93,7 +93,7 @@ def odometry(message):
                     stamp = stamp_ns(observation.header.stamp)
                     if state.odometry and stamp <= stamp_ns(state.odometry.header.stamp):
                         if stamp < stamp_ns(state.odometry.header.stamp):
-                            state.invalidate_generation()
+                            state.invalidate_generation("ODOMETRY_CLOCK_RESET")
                         return
                     previous = stamp_ns(state.odometry.header.stamp) if state.odometry else 0
                     previous_received = state.last_sample
@@ -180,9 +180,10 @@ try:
             previous = stamp_ns(latest_contact.header.stamp) if latest_contact is not None else 0
             if flight_state is not None:
                 with flight_state.lock:
-                    if (stamp - previous != 20_000_000
-                            or time.monotonic() - flight_state.contact_at > 0.2):
-                        flight_state.invalidate_generation()
+                    if stamp - previous != 20_000_000:
+                        flight_state.invalidate_generation("CONTACT_SOURCE_GAP")
+                    elif time.monotonic() - flight_state.contact_at > 0.2:
+                        flight_state.arrival_start = flight_state.hold_start = None
                     if message.contacts:
                         flight_state.contact_detected = True
                     if stamp > previous:
@@ -200,7 +201,7 @@ try:
             with flight_state.lock:
                 clock_ns = stamp_ns(message.clock)
                 if not 0 <= clock_ns - flight_state.clock_ns <= 30_000_000_000:
-                    flight_state.invalidate_generation()
+                    flight_state.invalidate_generation("CLOCK_RESET")
                 if clock_ns > flight_state.clock_ns:
                     flight_state.clock_ns = clock_ns
                     flight_state.clock_at = time.monotonic()

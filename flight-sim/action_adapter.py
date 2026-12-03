@@ -48,10 +48,11 @@ class FlightState(State):
         self.contact_detected = False
         self.armed = True  # Set only after the bounded local takeoff fixture.
 
-    def invalidate_generation(self):
+    def invalidate_generation(self, reason):
         if self.armed:
             self.server_id = str(uuid.uuid4())
             self.armed = False
+            self.reason = reason
         self.arrival_start = self.hold_start = None
 
     def observe_motion(self, stamp, previous, received, previous_received):
