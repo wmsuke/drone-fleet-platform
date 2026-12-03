@@ -18,6 +18,7 @@ import {
   otaAttempts,
   otaOutbox,
   assertNoRosExecution,
+  assertNotTaskReserved,
   RosCommandError,
   type Database,
 } from "@drone-fleet/database";
@@ -179,6 +180,7 @@ export function createDeploymentRepository(
         if (locked.length !== selected.length)
           throw new DeploymentError(404, "DEVICE_NOT_FOUND");
         try {
+          await assertNotTaskReserved(tx, selected);
           await assertNoRosExecution(tx, selected);
         } catch (error) {
           if (error instanceof RosCommandError)

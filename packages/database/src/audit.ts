@@ -26,6 +26,8 @@ export type AuditAction =
   | "group.deleted"
   | "membership.added"
   | "membership.removed"
+  | "task.accepted"
+  | "task.state_changed"
   | "command.accepted"
   | "operation.accepted"
   | "operation.replayed"
@@ -53,7 +55,8 @@ export interface AuditEvent {
     | "operation"
     | "alert"
     | "release"
-    | "deployment";
+    | "deployment"
+    | "task";
   targetId?: string | null;
   result?: "SUCCEEDED" | "REJECTED" | "FAILED";
   system?:
@@ -61,7 +64,8 @@ export interface AuditEvent {
     | "telemetry-ingestor"
     | "alert-evaluator"
     | "operation-evaluator"
-    | "ota-worker";
+    | "ota-worker"
+    | "task-worker";
   requestId?: string | null;
   groupId?: string | null;
   operationId?: string | null;

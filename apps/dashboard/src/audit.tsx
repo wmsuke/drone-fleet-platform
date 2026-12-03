@@ -153,6 +153,7 @@ function List({ base }: { base: string }) {
                 "alert-evaluator",
                 "operation-evaluator",
                 "ota-worker",
+                "task-worker",
               ],
             },
             { name: "action", label: "action", values: auditActions },
@@ -167,6 +168,7 @@ function List({ base }: { base: string }) {
                 "alert",
                 "release",
                 "deployment",
+                "task",
               ],
             },
             {

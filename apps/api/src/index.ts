@@ -1,4 +1,8 @@
-import { createDatabase, createBridgeRepository } from "@drone-fleet/database";
+import {
+  createDatabase,
+  createBridgeRepository,
+  createTaskRepository,
+} from "@drone-fleet/database";
 import { createReleaseRepository } from "./release-repository.js";
 import { createOtaMonitor } from "./ota-monitor.js";
 import { createDeploymentRepository } from "./deployment-repository.js";
@@ -55,6 +59,8 @@ async function main(): Promise<void> {
   };
   const outbox = createCommandOutbox(client, publish, outboxOptions);
   const bridgeRepository = createBridgeRepository(db);
+  const taskRepository = createTaskRepository(db);
+  let taskWork: Promise<void> | undefined;
   let cancelWork: Promise<void> | undefined;
   const otaMonitor =
     process.env.OTA_ENABLED === "true" &&
@@ -72,6 +78,7 @@ async function main(): Promise<void> {
       : undefined;
   const app = buildApi(createDeviceRepository(db), commandService, {
     bridgeRepository,
+    taskRepository,
     ...(process.env.OTA_RELEASE_DIR && process.env.OTA_TRUST_STORE_PATH
       ? {
           deploymentRepository: createDeploymentRepository(db, {
@@ -110,11 +117,20 @@ async function main(): Promise<void> {
           cancelWork = undefined;
         });
   }, 250);
+  const taskTimer = setInterval(() => {
+    taskWork ??= taskRepository
+      .reconcile()
+      .catch(() => console.error("Taskの状態を照合できませんでした"))
+      .finally(() => {
+        taskWork = undefined;
+      });
+  }, 1000);
   otaMonitor?.start();
   const shutdown = createShutdown(app, null, client, {
     async stop() {
       clearInterval(cancelTimer);
-      await cancelWork;
+      clearInterval(taskTimer);
+      await Promise.all([cancelWork, taskWork]);
       await Promise.all([outbox.stop(), otaMonitor?.stop()]);
     },
   });

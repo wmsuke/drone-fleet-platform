@@ -32,9 +32,9 @@ import type {
 } from "./fleet-operation-schema.js";
 import { createFleetOperationQueries } from "./fleet-operation-query.js";
 import {
-  assertNotOtaReserved,
+  assertNotDeviceReserved,
   OtaReservationError,
-} from "./ota-reservation.js";
+} from "./device-reservation.js";
 
 export class FleetOperationError extends Error {
   constructor(
@@ -198,11 +198,13 @@ export function createFleetOperationRepository(
           .orderBy(asc(devices.deviceId))
           .for("update");
         try {
-          await assertNotOtaReserved(
+          await assertNotDeviceReserved(
             tx,
             members.map((m) => m.deviceId),
           );
         } catch (error) {
+          if (error instanceof RosCommandError)
+            throw new FleetOperationError(409, error.message, error.message);
           if (error instanceof OtaReservationError)
             throw new FleetOperationError(
               409,

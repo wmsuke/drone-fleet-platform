@@ -150,13 +150,11 @@ export async function reserveRosCommand(
     createdAt: Date;
     expiresAt?: Date;
   },
+  readiness?: NonNullable<Awaited<ReturnType<typeof rosReadiness>>>,
 ) {
-  const state = await rosReadiness(
-    tx,
-    command.deviceId,
-    command.type,
-    command.createdAt,
-  );
+  const state =
+    readiness ??
+    (await rosReadiness(tx, command.deviceId, command.type, command.createdAt));
   if (!state) return null;
   const resultDeadline = new Date(command.createdAt.getTime() + 120000);
   const payload = rosCommandMessageSchema.parse({

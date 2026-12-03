@@ -5,6 +5,8 @@ import {
   boolean,
   check,
   doublePrecision,
+  foreignKey,
+  type AnyPgColumn,
   index,
   integer,
   text,
@@ -185,7 +187,7 @@ export const auditLogs = pgTable(
     index("audit_logs_target_idx").on(t.targetKind, t.targetId, t.occurredAt),
     check(
       "audit_logs_actor_valid",
-      sql`(${t.actorKind}='anonymous' AND ${t.actorId} IS NULL) OR (${t.actorKind}='system' AND ${t.actorId} IS NOT NULL AND ${t.actorId} IN ('telemetry-ingestor','alert-evaluator','operation-evaluator','ota-worker','cancel-worker'))`,
+      sql`(${t.actorKind}='anonymous' AND ${t.actorId} IS NULL) OR (${t.actorKind}='system' AND ${t.actorId} IS NOT NULL AND ${t.actorId} IN ('telemetry-ingestor','alert-evaluator','operation-evaluator','ota-worker','cancel-worker','task-worker'))`,
     ),
     check(
       "audit_logs_result_valid",
@@ -193,7 +195,7 @@ export const auditLogs = pgTable(
     ),
     check(
       "audit_logs_target_valid",
-      sql`${t.targetKind} IN ('group','device','command','operation','alert','release','deployment')`,
+      sql`${t.targetKind} IN ('group','device','command','operation','alert','release','deployment','task')`,
     ),
     check(
       "audit_logs_metadata_bounded",
@@ -1467,3 +1469,185 @@ export const otaInterventions = pgTable(
     ),
   ],
 );
+
+const taskTime = (name: string) =>
+  timestamp(name, { withTimezone: true, mode: "date" });
+
+export const tasks = pgTable(
+  "tasks",
+  {
+    taskId: uuid("task_id").primaryKey(),
+    deviceId: varchar("device_id", { length: 64 })
+      .notNull()
+      .references(() => devices.deviceId),
+    idempotencyKey: uuid("idempotency_key").notNull().unique(),
+    requestHash: varchar("request_hash", { length: 64 }).notNull(),
+    definition: jsonb("definition")
+      .$type<import("@drone-fleet/protocol").TaskDefinition>()
+      .notNull(),
+    definitionHash: varchar("definition_hash", { length: 64 }).notNull(),
+    status: text("status")
+      .$type<(typeof import("@drone-fleet/protocol").taskStates)[number]>()
+      .notNull(),
+    outcome:
+      text("outcome").$type<
+        (typeof import("@drone-fleet/protocol").taskOutcomes)[number]
+      >(),
+    revision: integer("revision").notNull().default(1),
+    createdAt: taskTime("created_at").notNull(),
+    deadline: taskTime("deadline").notNull(),
+  },
+  (t) => [
+    index("tasks_pending_deadline_idx").on(t.deadline, t.taskId),
+    check(
+      "task_status_valid",
+      sql`${t.status} IN ('QUEUED','RUNNING','EVALUATING','SUCCEEDED','FAILED','CANCELLED','RECOVERING','WAITING_FOR_HUMAN')`,
+    ),
+    check(
+      "task_outcome_valid",
+      sql`(${t.status} IN ('SUCCEEDED','FAILED','CANCELLED') AND ${t.outcome} IS NOT DISTINCT FROM ${t.status}) OR (${t.status}='WAITING_FOR_HUMAN' AND ${t.outcome} IS NOT DISTINCT FROM 'UNCERTAIN') OR (${t.status} IN ('QUEUED','RUNNING','EVALUATING','RECOVERING') AND ${t.outcome} IS NULL)`,
+    ),
+    check(
+      "task_deadline_valid",
+      sql`${t.deadline} > ${t.createdAt} AND ${t.revision} > 0`,
+    ),
+  ],
+);
+
+export const taskReservations = pgTable(
+  "task_reservations",
+  {
+    deviceId: varchar("device_id", { length: 64 })
+      .primaryKey()
+      .references(() => devices.deviceId, { onDelete: "cascade" }),
+    taskId: uuid("task_id")
+      .unique()
+      .references(() => tasks.taskId),
+    reservationId: uuid("reservation_id").notNull().unique(),
+    fence: bigint("fence", { mode: "bigint" }).notNull(),
+  },
+  (t) => [check("task_reservation_fence_valid", sql`${t.fence} > 0`)],
+);
+
+export const taskAttempts = pgTable(
+  "task_attempts",
+  {
+    attemptId: uuid("attempt_id").primaryKey(),
+    taskId: uuid("task_id")
+      .notNull()
+      .references(() => tasks.taskId),
+    attemptNumber: integer("attempt_number").notNull(),
+    previousAttemptId: uuid("previous_attempt_id"),
+    commandId: uuid("command_id")
+      .notNull()
+      .unique()
+      .references(() => rosCommandTargets.commandId),
+    reservationId: uuid("reservation_id").notNull(),
+    reservationFence: bigint("reservation_fence", { mode: "bigint" }).notNull(),
+    serverInstanceId: uuid("server_instance_id").notNull(),
+    status: text("status")
+      .$type<
+        (typeof import("@drone-fleet/protocol").taskAttemptStates)[number]
+      >()
+      .notNull(),
+    createdAt: taskTime("created_at").notNull(),
+    startDeadline: taskTime("start_deadline").notNull(),
+    resultDeadline: taskTime("result_deadline").notNull(),
+  },
+  (t) => [
+    uniqueIndex("task_attempt_number_idx").on(t.taskId, t.attemptNumber),
+    uniqueIndex("task_attempt_scope_idx").on(t.taskId, t.attemptId),
+    foreignKey({
+      columns: [t.taskId, t.previousAttemptId],
+      foreignColumns: [t.taskId, t.attemptId],
+    }),
+    check(
+      "task_attempt_previous_valid",
+      sql`(${t.attemptNumber}=1 AND ${t.previousAttemptId} IS NULL) OR (${t.attemptNumber}>1 AND ${t.previousAttemptId} IS NOT NULL AND ${t.previousAttemptId}<>${t.attemptId})`,
+    ),
+    check(
+      "task_attempt_deadline_valid",
+      sql`${t.createdAt} < ${t.startDeadline} AND ${t.startDeadline} < ${t.resultDeadline}`,
+    ),
+    check(
+      "task_attempt_status_valid",
+      sql`${t.status} IN ('PREPARED','DISPATCHING','RUNNING','EVALUATING','SUCCEEDED','FAILED','CANCELLED','UNCERTAIN','REJECTED')`,
+    ),
+  ],
+);
+
+export const taskEvents = pgTable(
+  "task_events",
+  {
+    eventId: uuid("event_id").primaryKey(),
+    taskId: uuid("task_id")
+      .notNull()
+      .references(() => tasks.taskId),
+    attemptId: uuid("attempt_id").references(() => taskAttempts.attemptId),
+    revision: integer("revision").notNull(),
+    kind: text("kind").notNull(),
+    occurredAt: taskTime("occurred_at").notNull(),
+    detail: jsonb("detail").$type<Record<string, unknown>>().notNull(),
+  },
+  (t) => [uniqueIndex("task_event_revision_idx").on(t.taskId, t.revision)],
+);
+
+export const taskEvaluations = pgTable(
+  "task_evaluations",
+  {
+    evaluationId: uuid("evaluation_id").primaryKey(),
+    attemptId: uuid("attempt_id")
+      .notNull()
+      .references(() => taskAttempts.attemptId),
+    evaluationKey: varchar("evaluation_key", { length: 64 }).notNull(),
+    supersedes: uuid("supersedes").references(
+      (): AnyPgColumn => taskEvaluations.evaluationId,
+    ),
+    outcome: text("outcome").notNull(),
+    evaluator: jsonb("evaluator").$type<Record<string, unknown>>().notNull(),
+    evidence: jsonb("evidence").$type<Record<string, unknown>>().notNull(),
+    predicates: jsonb("predicates")
+      .$type<Record<string, "PASS" | "FAIL" | "UNKNOWN">>()
+      .notNull(),
+    evaluatedAt: taskTime("evaluated_at").notNull(),
+  },
+  (t) => [
+    uniqueIndex("task_evaluation_key_idx").on(t.attemptId, t.evaluationKey),
+  ],
+);
+
+export const taskRecoveries = pgTable("task_recoveries", {
+  recoveryId: uuid("recovery_id").primaryKey(),
+  attemptId: uuid("attempt_id")
+    .notNull()
+    .references(() => taskAttempts.attemptId),
+  evaluationId: uuid("evaluation_id").references(
+    () => taskEvaluations.evaluationId,
+  ),
+  causeEventId: uuid("cause_event_id").references(() => taskEvents.eventId),
+  nextAttemptId: uuid("next_attempt_id")
+    .unique()
+    .references(() => taskAttempts.attemptId),
+  status: text("status").notNull(),
+  reason: text("reason").notNull(),
+  budget: jsonb("budget").$type<Record<string, unknown>>().notNull(),
+  createdAt: taskTime("created_at").notNull(),
+  deadline: taskTime("deadline").notNull(),
+});
+
+export const taskInterventions = pgTable("task_interventions", {
+  interventionId: uuid("intervention_id").primaryKey(),
+  taskId: uuid("task_id")
+    .notNull()
+    .references(() => tasks.taskId),
+  attemptId: uuid("attempt_id").references(() => taskAttempts.attemptId),
+  recoveryId: uuid("recovery_id").references(() => taskRecoveries.recoveryId),
+  kind: text("kind").notNull(),
+  status: text("status").notNull(),
+  reason: text("reason").notNull(),
+  actorId: text("actor_id"),
+  requestedAt: taskTime("requested_at").notNull(),
+  startedAt: taskTime("started_at"),
+  finishedAt: taskTime("finished_at"),
+  outcome: text("outcome"),
+});

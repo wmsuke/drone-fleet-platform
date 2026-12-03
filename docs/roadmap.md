@@ -10,7 +10,7 @@ Phase 5のlocal simulator OTAまで実装した。Docker Composeによるロー�
 
 日付による期限は設けず、各Phaseの完了条件を満たした時点で次へ進む。個別の作業と進捗はGitHub Issueで管理する。
 
-Phase 6 #188は#189〜#199とレビュー修正#218を完了した。Phase 7 #219は#220で構成選定・起動試験と[ADR 0009](adr/0009-flight-simulation-task-evaluation-and-recovery.md)を整備する段階であり、飛行Adapter・Task API・評価/復旧は後続実装とする。
+Phase 6 #188は#189〜#199とレビュー修正#218を完了した。Phase 7 #219では[ADR 0009](adr/0009-flight-simulation-task-evaluation-and-recovery.md)を基に、固定環境・飛行Adapterに続いて[Task受付API](task-api.md)を追加した。
 
 ## Phase 0：開発基盤
 

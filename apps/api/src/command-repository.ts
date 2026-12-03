@@ -15,7 +15,7 @@ import {
 import { and, desc, eq } from "drizzle-orm";
 
 import type { CommandHistoryItem, CommandResponse } from "./schema.js";
-import { assertNotOtaReserved } from "./ota-reservation.js";
+import { assertNotDeviceReserved } from "./device-reservation.js";
 
 export interface PendingCommand {
   commandId: string;
@@ -61,7 +61,7 @@ export function createCommandRepository(database: Database): CommandRepository {
         if (registered.length === 0) {
           return null;
         }
-        await assertNotOtaReserved(transaction, [command.deviceId]);
+        await assertNotDeviceReserved(transaction, [command.deviceId]);
         await transaction.insert(commands).values({
           ...command,
           status: "PENDING",
