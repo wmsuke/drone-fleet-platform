@@ -210,12 +210,8 @@
           "name": "alerts_device_id_devices_device_id_fk",
           "tableFrom": "alerts",
           "tableTo": "devices",
-          "columnsFrom": [
-            "device_id"
-          ],
-          "columnsTo": [
-            "device_id"
-          ],
+          "columnsFrom": ["device_id"],
+          "columnsTo": ["device_id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -223,12 +219,8 @@
           "name": "alerts_command_id_commands_command_id_fk",
           "tableFrom": "alerts",
           "tableTo": "commands",
-          "columnsFrom": [
-            "command_id"
-          ],
-          "columnsTo": [
-            "command_id"
-          ],
+          "columnsFrom": ["command_id"],
+          "columnsTo": ["command_id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -782,12 +774,8 @@
           "name": "bridge_command_configurations_command_id_commands_command_id_fk",
           "tableFrom": "bridge_command_configurations",
           "tableTo": "commands",
-          "columnsFrom": [
-            "command_id"
-          ],
-          "columnsTo": [
-            "command_id"
-          ],
+          "columnsFrom": ["command_id"],
+          "columnsTo": ["command_id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -795,12 +783,8 @@
           "name": "bridge_command_configurations_configuration_id_bridge_configurations_configuration_id_fk",
           "tableFrom": "bridge_command_configurations",
           "tableTo": "bridge_configurations",
-          "columnsFrom": [
-            "configuration_id"
-          ],
-          "columnsTo": [
-            "configuration_id"
-          ],
+          "columnsFrom": ["configuration_id"],
+          "columnsTo": ["configuration_id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -808,12 +792,8 @@
           "name": "bridge_command_configurations_report_event_id_bridge_reports_event_id_fk",
           "tableFrom": "bridge_command_configurations",
           "tableTo": "bridge_reports",
-          "columnsFrom": [
-            "report_event_id"
-          ],
-          "columnsTo": [
-            "event_id"
-          ],
+          "columnsFrom": ["report_event_id"],
+          "columnsTo": ["event_id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -823,9 +803,7 @@
         "bridge_command_configurations_goal_id_unique": {
           "name": "bridge_command_configurations_goal_id_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "goal_id"
-          ]
+          "columns": ["goal_id"]
         }
       },
       "policies": {},
@@ -900,12 +878,8 @@
           "name": "bridge_configuration_heads_device_id_devices_device_id_fk",
           "tableFrom": "bridge_configuration_heads",
           "tableTo": "devices",
-          "columnsFrom": [
-            "device_id"
-          ],
-          "columnsTo": [
-            "device_id"
-          ],
+          "columnsFrom": ["device_id"],
+          "columnsTo": ["device_id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -913,12 +887,8 @@
           "name": "bridge_configuration_heads_report_event_id_bridge_reports_event_id_fk",
           "tableFrom": "bridge_configuration_heads",
           "tableTo": "bridge_reports",
-          "columnsFrom": [
-            "report_event_id"
-          ],
-          "columnsTo": [
-            "event_id"
-          ],
+          "columnsFrom": ["report_event_id"],
+          "columnsTo": ["event_id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -926,12 +896,8 @@
           "name": "bridge_configuration_heads_configuration_id_bridge_configurations_configuration_id_fk",
           "tableFrom": "bridge_configuration_heads",
           "tableTo": "bridge_configurations",
-          "columnsFrom": [
-            "configuration_id"
-          ],
-          "columnsTo": [
-            "configuration_id"
-          ],
+          "columnsFrom": ["configuration_id"],
+          "columnsTo": ["configuration_id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -971,12 +937,8 @@
           "name": "bridge_configurations_device_id_devices_device_id_fk",
           "tableFrom": "bridge_configurations",
           "tableTo": "devices",
-          "columnsFrom": [
-            "device_id"
-          ],
-          "columnsTo": [
-            "device_id"
-          ],
+          "columnsFrom": ["device_id"],
+          "columnsTo": ["device_id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1189,12 +1151,8 @@
           "name": "bridge_reports_device_id_devices_device_id_fk",
           "tableFrom": "bridge_reports",
           "tableTo": "devices",
-          "columnsFrom": [
-            "device_id"
-          ],
-          "columnsTo": [
-            "device_id"
-          ],
+          "columnsFrom": ["device_id"],
+          "columnsTo": ["device_id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1291,12 +1249,8 @@
           "name": "command_execution_events_command_id_commands_command_id_fk",
           "tableFrom": "command_execution_events",
           "tableTo": "commands",
-          "columnsFrom": [
-            "command_id"
-          ],
-          "columnsTo": [
-            "command_id"
-          ],
+          "columnsFrom": ["command_id"],
+          "columnsTo": ["command_id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1418,12 +1372,8 @@
           "name": "command_outbox_command_id_commands_command_id_fk",
           "tableFrom": "command_outbox",
           "tableTo": "commands",
-          "columnsFrom": [
-            "command_id"
-          ],
-          "columnsTo": [
-            "command_id"
-          ],
+          "columnsFrom": ["command_id"],
+          "columnsTo": ["command_id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1592,12 +1542,8 @@
           "name": "commands_device_id_devices_device_id_fk",
           "tableFrom": "commands",
           "tableTo": "devices",
-          "columnsFrom": [
-            "device_id"
-          ],
-          "columnsTo": [
-            "device_id"
-          ],
+          "columnsFrom": ["device_id"],
+          "columnsTo": ["device_id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -1699,12 +1645,8 @@
           "name": "device_online_observations_device_id_devices_device_id_fk",
           "tableFrom": "device_online_observations",
           "tableTo": "devices",
-          "columnsFrom": [
-            "device_id"
-          ],
-          "columnsTo": [
-            "device_id"
-          ],
+          "columnsFrom": ["device_id"],
+          "columnsTo": ["device_id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1785,9 +1727,7 @@
       "compositePrimaryKeys": {
         "devices_device_id_pk": {
           "name": "devices_device_id_pk",
-          "columns": [
-            "device_id"
-          ]
+          "columns": ["device_id"]
         }
       },
       "uniqueConstraints": {},
@@ -1861,12 +1801,8 @@
           "name": "fleet_operation_targets_operation_id_fleet_operations_operation_id_fk",
           "tableFrom": "fleet_operation_targets",
           "tableTo": "fleet_operations",
-          "columnsFrom": [
-            "operation_id"
-          ],
-          "columnsTo": [
-            "operation_id"
-          ],
+          "columnsFrom": ["operation_id"],
+          "columnsTo": ["operation_id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -1874,12 +1810,8 @@
           "name": "fleet_operation_targets_device_id_devices_device_id_fk",
           "tableFrom": "fleet_operation_targets",
           "tableTo": "devices",
-          "columnsFrom": [
-            "device_id"
-          ],
-          "columnsTo": [
-            "device_id"
-          ],
+          "columnsFrom": ["device_id"],
+          "columnsTo": ["device_id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -1887,12 +1819,8 @@
           "name": "fleet_operation_targets_command_id_commands_command_id_fk",
           "tableFrom": "fleet_operation_targets",
           "tableTo": "commands",
-          "columnsFrom": [
-            "command_id"
-          ],
-          "columnsTo": [
-            "command_id"
-          ],
+          "columnsFrom": ["command_id"],
+          "columnsTo": ["command_id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -1900,10 +1828,7 @@
       "compositePrimaryKeys": {
         "fleet_operation_targets_operation_id_device_id_pk": {
           "name": "fleet_operation_targets_operation_id_device_id_pk",
-          "columns": [
-            "operation_id",
-            "device_id"
-          ]
+          "columns": ["operation_id", "device_id"]
         }
       },
       "uniqueConstraints": {},
@@ -2045,12 +1970,8 @@
           "name": "fleet_operations_group_id_groups_group_id_fk",
           "tableFrom": "fleet_operations",
           "tableTo": "groups",
-          "columnsFrom": [
-            "group_id"
-          ],
-          "columnsTo": [
-            "group_id"
-          ],
+          "columnsFrom": ["group_id"],
+          "columnsTo": ["group_id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -2130,12 +2051,8 @@
           "name": "group_memberships_group_id_groups_group_id_fk",
           "tableFrom": "group_memberships",
           "tableTo": "groups",
-          "columnsFrom": [
-            "group_id"
-          ],
-          "columnsTo": [
-            "group_id"
-          ],
+          "columnsFrom": ["group_id"],
+          "columnsTo": ["group_id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -2143,12 +2060,8 @@
           "name": "group_memberships_device_id_devices_device_id_fk",
           "tableFrom": "group_memberships",
           "tableTo": "devices",
-          "columnsFrom": [
-            "device_id"
-          ],
-          "columnsTo": [
-            "device_id"
-          ],
+          "columnsFrom": ["device_id"],
+          "columnsTo": ["device_id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -2156,10 +2069,7 @@
       "compositePrimaryKeys": {
         "group_memberships_group_id_device_id_pk": {
           "name": "group_memberships_group_id_device_id_pk",
-          "columns": [
-            "group_id",
-            "device_id"
-          ]
+          "columns": ["group_id", "device_id"]
         }
       },
       "uniqueConstraints": {},
@@ -2341,12 +2251,8 @@
           "name": "observation_identities_device_id_devices_device_id_fk",
           "tableFrom": "observation_identities",
           "tableTo": "devices",
-          "columnsFrom": [
-            "device_id"
-          ],
-          "columnsTo": [
-            "device_id"
-          ],
+          "columnsFrom": ["device_id"],
+          "columnsTo": ["device_id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -2354,11 +2260,7 @@
       "compositePrimaryKeys": {
         "observation_identities_device_id_session_id_sequence_pk": {
           "name": "observation_identities_device_id_session_id_sequence_pk",
-          "columns": [
-            "device_id",
-            "session_id",
-            "sequence"
-          ]
+          "columns": ["device_id", "session_id", "sequence"]
         }
       },
       "uniqueConstraints": {},
@@ -2401,12 +2303,8 @@
           "name": "operation_audit_states_operation_id_fleet_operations_operation_id_fk",
           "tableFrom": "operation_audit_states",
           "tableTo": "fleet_operations",
-          "columnsFrom": [
-            "operation_id"
-          ],
-          "columnsTo": [
-            "operation_id"
-          ],
+          "columnsFrom": ["operation_id"],
+          "columnsTo": ["operation_id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -2503,12 +2401,8 @@
           "name": "ota_actions_deployment_id_ota_deployments_deployment_id_fk",
           "tableFrom": "ota_actions",
           "tableTo": "ota_deployments",
-          "columnsFrom": [
-            "deployment_id"
-          ],
-          "columnsTo": [
-            "deployment_id"
-          ],
+          "columnsFrom": ["deployment_id"],
+          "columnsTo": ["deployment_id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -2649,12 +2543,8 @@
           "name": "ota_attempts_target_id_ota_targets_target_id_fk",
           "tableFrom": "ota_attempts",
           "tableTo": "ota_targets",
-          "columnsFrom": [
-            "target_id"
-          ],
-          "columnsTo": [
-            "target_id"
-          ],
+          "columnsFrom": ["target_id"],
+          "columnsTo": ["target_id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -2778,12 +2668,8 @@
           "name": "ota_deployments_release_id_releases_release_id_fk",
           "tableFrom": "ota_deployments",
           "tableTo": "releases",
-          "columnsFrom": [
-            "release_id"
-          ],
-          "columnsTo": [
-            "release_id"
-          ],
+          "columnsFrom": ["release_id"],
+          "columnsTo": ["release_id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -2850,12 +2736,8 @@
           "name": "ota_device_states_device_id_devices_device_id_fk",
           "tableFrom": "ota_device_states",
           "tableTo": "devices",
-          "columnsFrom": [
-            "device_id"
-          ],
-          "columnsTo": [
-            "device_id"
-          ],
+          "columnsFrom": ["device_id"],
+          "columnsTo": ["device_id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -2894,12 +2776,8 @@
           "name": "ota_dispatches_attempt_id_ota_attempts_attempt_id_fk",
           "tableFrom": "ota_dispatches",
           "tableTo": "ota_attempts",
-          "columnsFrom": [
-            "attempt_id"
-          ],
-          "columnsTo": [
-            "attempt_id"
-          ],
+          "columnsFrom": ["attempt_id"],
+          "columnsTo": ["attempt_id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -3019,12 +2897,8 @@
           "name": "ota_evaluations_attempt_id_ota_attempts_attempt_id_fk",
           "tableFrom": "ota_evaluations",
           "tableTo": "ota_attempts",
-          "columnsFrom": [
-            "attempt_id"
-          ],
-          "columnsTo": [
-            "attempt_id"
-          ],
+          "columnsFrom": ["attempt_id"],
+          "columnsTo": ["attempt_id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -3136,12 +3010,8 @@
           "name": "ota_events_attempt_id_ota_attempts_attempt_id_fk",
           "tableFrom": "ota_events",
           "tableTo": "ota_attempts",
-          "columnsFrom": [
-            "attempt_id"
-          ],
-          "columnsTo": [
-            "attempt_id"
-          ],
+          "columnsFrom": ["attempt_id"],
+          "columnsTo": ["attempt_id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -3385,12 +3255,8 @@
           "name": "ota_interventions_deployment_id_ota_deployments_deployment_id_fk",
           "tableFrom": "ota_interventions",
           "tableTo": "ota_deployments",
-          "columnsFrom": [
-            "deployment_id"
-          ],
-          "columnsTo": [
-            "deployment_id"
-          ],
+          "columnsFrom": ["deployment_id"],
+          "columnsTo": ["deployment_id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -3398,12 +3264,8 @@
           "name": "ota_interventions_stage_id_ota_stages_stage_id_fk",
           "tableFrom": "ota_interventions",
           "tableTo": "ota_stages",
-          "columnsFrom": [
-            "stage_id"
-          ],
-          "columnsTo": [
-            "stage_id"
-          ],
+          "columnsFrom": ["stage_id"],
+          "columnsTo": ["stage_id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -3411,12 +3273,8 @@
           "name": "ota_interventions_target_id_ota_targets_target_id_fk",
           "tableFrom": "ota_interventions",
           "tableTo": "ota_targets",
-          "columnsFrom": [
-            "target_id"
-          ],
-          "columnsTo": [
-            "target_id"
-          ],
+          "columnsFrom": ["target_id"],
+          "columnsTo": ["target_id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -3424,12 +3282,8 @@
           "name": "ota_interventions_attempt_id_ota_attempts_attempt_id_fk",
           "tableFrom": "ota_interventions",
           "tableTo": "ota_attempts",
-          "columnsFrom": [
-            "attempt_id"
-          ],
-          "columnsTo": [
-            "attempt_id"
-          ],
+          "columnsFrom": ["attempt_id"],
+          "columnsTo": ["attempt_id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -3437,12 +3291,8 @@
           "name": "ota_interventions_recovery_id_ota_recoveries_recovery_id_fk",
           "tableFrom": "ota_interventions",
           "tableTo": "ota_recoveries",
-          "columnsFrom": [
-            "recovery_id"
-          ],
-          "columnsTo": [
-            "recovery_id"
-          ],
+          "columnsFrom": ["recovery_id"],
+          "columnsTo": ["recovery_id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -3450,12 +3300,8 @@
           "name": "ota_interventions_action_id_ota_actions_action_id_fk",
           "tableFrom": "ota_interventions",
           "tableTo": "ota_actions",
-          "columnsFrom": [
-            "action_id"
-          ],
-          "columnsTo": [
-            "action_id"
-          ],
+          "columnsFrom": ["action_id"],
+          "columnsTo": ["action_id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -3463,12 +3309,8 @@
           "name": "ota_interventions_audit_event_id_audit_logs_event_id_fk",
           "tableFrom": "ota_interventions",
           "tableTo": "audit_logs",
-          "columnsFrom": [
-            "audit_event_id"
-          ],
-          "columnsTo": [
-            "event_id"
-          ],
+          "columnsFrom": ["audit_event_id"],
+          "columnsTo": ["event_id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -3476,12 +3318,8 @@
           "name": "ota_interventions_completion_audit_event_id_audit_logs_event_id_fk",
           "tableFrom": "ota_interventions",
           "tableTo": "audit_logs",
-          "columnsFrom": [
-            "completion_audit_event_id"
-          ],
-          "columnsTo": [
-            "event_id"
-          ],
+          "columnsFrom": ["completion_audit_event_id"],
+          "columnsTo": ["event_id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -3489,12 +3327,8 @@
           "name": "ota_interventions_resolution_recovery_id_ota_recoveries_recovery_id_fk",
           "tableFrom": "ota_interventions",
           "tableTo": "ota_recoveries",
-          "columnsFrom": [
-            "resolution_recovery_id"
-          ],
-          "columnsTo": [
-            "recovery_id"
-          ],
+          "columnsFrom": ["resolution_recovery_id"],
+          "columnsTo": ["recovery_id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -3504,30 +3338,22 @@
         "ota_interventions_recovery_id_unique": {
           "name": "ota_interventions_recovery_id_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "recovery_id"
-          ]
+          "columns": ["recovery_id"]
         },
         "ota_interventions_action_id_unique": {
           "name": "ota_interventions_action_id_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "action_id"
-          ]
+          "columns": ["action_id"]
         },
         "ota_interventions_audit_event_id_unique": {
           "name": "ota_interventions_audit_event_id_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "audit_event_id"
-          ]
+          "columns": ["audit_event_id"]
         },
         "ota_interventions_completion_audit_event_id_unique": {
           "name": "ota_interventions_completion_audit_event_id_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "completion_audit_event_id"
-          ]
+          "columns": ["completion_audit_event_id"]
         }
       },
       "policies": {},
@@ -3689,12 +3515,8 @@
           "name": "ota_outbox_command_id_ota_attempts_command_id_fk",
           "tableFrom": "ota_outbox",
           "tableTo": "ota_attempts",
-          "columnsFrom": [
-            "command_id"
-          ],
-          "columnsTo": [
-            "command_id"
-          ],
+          "columnsFrom": ["command_id"],
+          "columnsTo": ["command_id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -3825,12 +3647,8 @@
           "name": "ota_queries_attempt_id_ota_attempts_attempt_id_fk",
           "tableFrom": "ota_queries",
           "tableTo": "ota_attempts",
-          "columnsFrom": [
-            "attempt_id"
-          ],
-          "columnsTo": [
-            "attempt_id"
-          ],
+          "columnsFrom": ["attempt_id"],
+          "columnsTo": ["attempt_id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -4068,12 +3886,8 @@
           "name": "ota_recoveries_deployment_id_ota_deployments_deployment_id_fk",
           "tableFrom": "ota_recoveries",
           "tableTo": "ota_deployments",
-          "columnsFrom": [
-            "deployment_id"
-          ],
-          "columnsTo": [
-            "deployment_id"
-          ],
+          "columnsFrom": ["deployment_id"],
+          "columnsTo": ["deployment_id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -4081,12 +3895,8 @@
           "name": "ota_recoveries_target_id_ota_targets_target_id_fk",
           "tableFrom": "ota_recoveries",
           "tableTo": "ota_targets",
-          "columnsFrom": [
-            "target_id"
-          ],
-          "columnsTo": [
-            "target_id"
-          ],
+          "columnsFrom": ["target_id"],
+          "columnsTo": ["target_id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -4094,12 +3904,8 @@
           "name": "ota_recoveries_previous_attempt_id_ota_attempts_attempt_id_fk",
           "tableFrom": "ota_recoveries",
           "tableTo": "ota_attempts",
-          "columnsFrom": [
-            "previous_attempt_id"
-          ],
-          "columnsTo": [
-            "attempt_id"
-          ],
+          "columnsFrom": ["previous_attempt_id"],
+          "columnsTo": ["attempt_id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -4107,12 +3913,8 @@
           "name": "ota_recoveries_root_attempt_id_ota_attempts_attempt_id_fk",
           "tableFrom": "ota_recoveries",
           "tableTo": "ota_attempts",
-          "columnsFrom": [
-            "root_attempt_id"
-          ],
-          "columnsTo": [
-            "attempt_id"
-          ],
+          "columnsFrom": ["root_attempt_id"],
+          "columnsTo": ["attempt_id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -4120,12 +3922,8 @@
           "name": "ota_recoveries_attempt_id_ota_attempts_attempt_id_fk",
           "tableFrom": "ota_recoveries",
           "tableTo": "ota_attempts",
-          "columnsFrom": [
-            "attempt_id"
-          ],
-          "columnsTo": [
-            "attempt_id"
-          ],
+          "columnsFrom": ["attempt_id"],
+          "columnsTo": ["attempt_id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -4135,9 +3933,7 @@
         "ota_recoveries_attempt_id_unique": {
           "name": "ota_recoveries_attempt_id_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "attempt_id"
-          ]
+          "columns": ["attempt_id"]
         }
       },
       "policies": {},
@@ -4276,12 +4072,8 @@
           "name": "ota_reservations_device_id_devices_device_id_fk",
           "tableFrom": "ota_reservations",
           "tableTo": "devices",
-          "columnsFrom": [
-            "device_id"
-          ],
-          "columnsTo": [
-            "device_id"
-          ],
+          "columnsFrom": ["device_id"],
+          "columnsTo": ["device_id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -4289,12 +4081,8 @@
           "name": "ota_reservations_target_id_ota_targets_target_id_fk",
           "tableFrom": "ota_reservations",
           "tableTo": "ota_targets",
-          "columnsFrom": [
-            "target_id"
-          ],
-          "columnsTo": [
-            "target_id"
-          ],
+          "columnsFrom": ["target_id"],
+          "columnsTo": ["target_id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -4334,12 +4122,8 @@
           "name": "ota_rollouts_deployment_id_ota_deployments_deployment_id_fk",
           "tableFrom": "ota_rollouts",
           "tableTo": "ota_deployments",
-          "columnsFrom": [
-            "deployment_id"
-          ],
-          "columnsTo": [
-            "deployment_id"
-          ],
+          "columnsFrom": ["deployment_id"],
+          "columnsTo": ["deployment_id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -4413,12 +4197,8 @@
           "name": "ota_stages_deployment_id_ota_deployments_deployment_id_fk",
           "tableFrom": "ota_stages",
           "tableTo": "ota_deployments",
-          "columnsFrom": [
-            "deployment_id"
-          ],
-          "columnsTo": [
-            "deployment_id"
-          ],
+          "columnsFrom": ["deployment_id"],
+          "columnsTo": ["deployment_id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -4504,12 +4284,8 @@
           "name": "ota_stops_attempt_id_ota_attempts_attempt_id_fk",
           "tableFrom": "ota_stops",
           "tableTo": "ota_attempts",
-          "columnsFrom": [
-            "attempt_id"
-          ],
-          "columnsTo": [
-            "attempt_id"
-          ],
+          "columnsFrom": ["attempt_id"],
+          "columnsTo": ["attempt_id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -4519,9 +4295,7 @@
         "ota_stops_attempt_id_unique": {
           "name": "ota_stops_attempt_id_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "attempt_id"
-          ]
+          "columns": ["attempt_id"]
         }
       },
       "policies": {},
@@ -4598,12 +4372,8 @@
           "name": "ota_targets_deployment_id_ota_deployments_deployment_id_fk",
           "tableFrom": "ota_targets",
           "tableTo": "ota_deployments",
-          "columnsFrom": [
-            "deployment_id"
-          ],
-          "columnsTo": [
-            "deployment_id"
-          ],
+          "columnsFrom": ["deployment_id"],
+          "columnsTo": ["deployment_id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -4611,12 +4381,8 @@
           "name": "ota_targets_stage_id_ota_stages_stage_id_fk",
           "tableFrom": "ota_targets",
           "tableTo": "ota_stages",
-          "columnsFrom": [
-            "stage_id"
-          ],
-          "columnsTo": [
-            "stage_id"
-          ],
+          "columnsFrom": ["stage_id"],
+          "columnsTo": ["stage_id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -4624,12 +4390,8 @@
           "name": "ota_targets_device_id_devices_device_id_fk",
           "tableFrom": "ota_targets",
           "tableTo": "devices",
-          "columnsFrom": [
-            "device_id"
-          ],
-          "columnsTo": [
-            "device_id"
-          ],
+          "columnsFrom": ["device_id"],
+          "columnsTo": ["device_id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -4884,12 +4646,8 @@
           "name": "ros_command_cancels_command_id_commands_command_id_fk",
           "tableFrom": "ros_command_cancels",
           "tableTo": "commands",
-          "columnsFrom": [
-            "command_id"
-          ],
-          "columnsTo": [
-            "command_id"
-          ],
+          "columnsFrom": ["command_id"],
+          "columnsTo": ["command_id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -5019,12 +4777,8 @@
           "name": "ros_command_targets_command_id_commands_command_id_fk",
           "tableFrom": "ros_command_targets",
           "tableTo": "commands",
-          "columnsFrom": [
-            "command_id"
-          ],
-          "columnsTo": [
-            "command_id"
-          ],
+          "columnsFrom": ["command_id"],
+          "columnsTo": ["command_id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -5032,12 +4786,8 @@
           "name": "ros_command_targets_device_id_devices_device_id_fk",
           "tableFrom": "ros_command_targets",
           "tableTo": "devices",
-          "columnsFrom": [
-            "device_id"
-          ],
-          "columnsTo": [
-            "device_id"
-          ],
+          "columnsFrom": ["device_id"],
+          "columnsTo": ["device_id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -5045,12 +4795,8 @@
           "name": "ros_command_targets_configuration_id_bridge_configurations_configuration_id_fk",
           "tableFrom": "ros_command_targets",
           "tableTo": "bridge_configurations",
-          "columnsFrom": [
-            "configuration_id"
-          ],
-          "columnsTo": [
-            "configuration_id"
-          ],
+          "columnsFrom": ["configuration_id"],
+          "columnsTo": ["configuration_id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -5058,12 +4804,8 @@
           "name": "ros_command_targets_report_event_id_bridge_reports_event_id_fk",
           "tableFrom": "ros_command_targets",
           "tableTo": "bridge_reports",
-          "columnsFrom": [
-            "report_event_id"
-          ],
-          "columnsTo": [
-            "event_id"
-          ],
+          "columnsFrom": ["report_event_id"],
+          "columnsTo": ["event_id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -5073,9 +4815,7 @@
         "ros_command_targets_goal_id_unique": {
           "name": "ros_command_targets_goal_id_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "goal_id"
-          ]
+          "columns": ["goal_id"]
         }
       },
       "policies": {},
@@ -5201,12 +4941,8 @@
           "name": "ros_observations_device_id_devices_device_id_fk",
           "tableFrom": "ros_observations",
           "tableTo": "devices",
-          "columnsFrom": [
-            "device_id"
-          ],
-          "columnsTo": [
-            "device_id"
-          ],
+          "columnsFrom": ["device_id"],
+          "columnsTo": ["device_id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -5493,12 +5229,8 @@
           "name": "telemetry_device_id_devices_device_id_fk",
           "tableFrom": "telemetry",
           "tableTo": "devices",
-          "columnsFrom": [
-            "device_id"
-          ],
-          "columnsTo": [
-            "device_id"
-          ],
+          "columnsFrom": ["device_id"],
+          "columnsTo": ["device_id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -5551,27 +5283,17 @@
     "public.command_type": {
       "name": "command_type",
       "schema": "public",
-      "values": [
-        "RETURN_HOME",
-        "REBOOT"
-      ]
+      "values": ["RETURN_HOME", "REBOOT"]
     },
     "public.connection_status": {
       "name": "connection_status",
       "schema": "public",
-      "values": [
-        "ONLINE",
-        "OFFLINE"
-      ]
+      "values": ["ONLINE", "OFFLINE"]
     },
     "public.flight_status": {
       "name": "flight_status",
       "schema": "public",
-      "values": [
-        "IDLE",
-        "FLYING",
-        "RETURNING_HOME"
-      ]
+      "values": ["IDLE", "FLYING", "RETURNING_HOME"]
     }
   },
   "schemas": {},

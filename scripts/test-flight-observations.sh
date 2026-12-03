@@ -71,10 +71,13 @@ if [[ "$action_status" == 0 ]]; then
 fi
 if [[ "$action_status" == 0 ]]; then
   world_id=$(node -e 'const a=JSON.parse(require("fs").readFileSync(process.argv[1])); console.log(a.returned.configuration.serverInstanceId)' "$results/actions.json")
-  "${compose[@]}" exec -T -e "GZ_PARTITION=$world_id" flight-sim gz service \
-    -s /world/multicopter/control --reqtype gz.msgs.WorldControl --reptype gz.msgs.Boolean \
-    --timeout 3000 --req 'reset: {all: true}' > "$results/world-reset.log" || action_status=1
+  "${compose[@]}" exec -T -e "GZ_PARTITION=$world_id" flight-sim bash -c \
+    'source /opt/ros/jazzy/setup.bash && exec gz service -s /world/multicopter/control \
+       --reqtype gz.msgs.WorldControl --reptype gz.msgs.Boolean \
+       --timeout 3000 --req "reset: {all: true}"' > "$results/world-reset.log" || action_status=1
   if ! grep -q 'data: true' "$results/world-reset.log"; then action_status=1; fi
+fi
+if [[ "$action_status" == 0 ]]; then
   node scripts/verify-flight-actions.mjs "$API_PORT" --reset "$world_id" \
     > "$results/world-reset.json" 2>> "$results/world-reset.log" || action_status=1
 fi

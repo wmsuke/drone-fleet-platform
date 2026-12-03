@@ -147,13 +147,11 @@ export function createSimulationEvidenceRepository(db: Database) {
                 eq(events.fromSequence, batch.fromSequence),
               ),
             );
-          await tx
-            .insert(bridgeConflicts)
-            .values({
-              eventId: original?.eventId ?? eventId,
-              payloadHash,
-              receivedAt,
-            });
+          await tx.insert(bridgeConflicts).values({
+            eventId: original?.eventId ?? eventId,
+            payloadHash,
+            receivedAt,
+          });
           return null;
         }
         return receipt(receivedAt);
