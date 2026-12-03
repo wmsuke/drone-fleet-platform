@@ -4,11 +4,14 @@ COPY docs/experiments/gazebo-selection/prepare.py docs/experiments/gazebo-select
 COPY flight-sim/packages.amd64.tsv /opt/flight/
 RUN arch=$(dpkg --print-architecture) && \
     lock="/opt/flight/packages.$arch.tsv" && test -s "$lock" && \
-    sed -i 's|^URIs: .*|URIs: https://snapshot.ubuntu.com/ubuntu/20261124T070000Z/|' /etc/apt/sources.list.d/ubuntu.sources && \
+    sed 's|^URIs: .*|URIs: https://snapshot.ubuntu.com/ubuntu/20261124T070000Z/|' \
+      /etc/apt/sources.list.d/ubuntu.sources > /etc/apt/sources.list.d/zz-flight-snapshot.sources && \
     dpkg-query -W | sed -E 's/:(amd64|arm64)\t/\t/' > /tmp/base-packages.tsv && \
     awk 'NR==FNR {base[$1]=$2; next} {sub(/:(amd64|arm64)$/, "", $1)} base[$1]!=$2 {print $1 "=" $2}' \
       /tmp/base-packages.tsv "$lock" > /tmp/packages-to-install && \
     mapfile -t packages < /tmp/packages-to-install && \
+    printf '%s\n' 'Acquire::Retries "2";' 'Acquire::http::Timeout "30";' \
+      'Acquire::https::Timeout "30";' > /etc/apt/apt.conf.d/99flight-fetch && \
     apt-get update -o APT::Update::Error-Mode=any && \
     apt-get install -y --no-install-recommends "${packages[@]}" && \
     dpkg-query -W > /opt/flight/packages.tsv && \

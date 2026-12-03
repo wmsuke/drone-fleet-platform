@@ -29,6 +29,7 @@ class ObservationTests(unittest.TestCase):
         self.assertEqual(result.child_frame_id, namespace[1:] + "/base_link")
         self.assertEqual(result.header.stamp, source.header.stamp)
         self.assertEqual(result.pose.pose.position.z, -0.25)
+        self.assertEqual(result.pose.pose.orientation, source.pose.pose.orientation)
         self.assertEqual(result.twist.twist.linear.x, 0.4)
         self.assertEqual(result.twist.twist.linear.y, 0.0)
 
@@ -55,11 +56,13 @@ class ObservationTests(unittest.TestCase):
                 setattr(fields[field], attribute, bad_value)
                 self.assertIsNone(normalize_odometry(message, fleet_namespace("gazebo-x3")))
 
-    def test_rejects_zero_orientation(self):
-        message = x3_observation()
-        message.pose.pose.orientation.z = 0.0
-        message.pose.pose.orientation.w = 0.0
-        self.assertIsNone(normalize_odometry(message, fleet_namespace("gazebo-x3")))
+    def test_rejects_invalid_orientation(self):
+        for value in (0.0, 0.5, math.nan, math.inf):
+            with self.subTest(value=value):
+                message = x3_observation()
+                message.pose.pose.orientation.z = 0.0
+                message.pose.pose.orientation.w = value
+                self.assertIsNone(normalize_odometry(message, fleet_namespace("gazebo-x3")))
 
 
 if __name__ == "__main__":
