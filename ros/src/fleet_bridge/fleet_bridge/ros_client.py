@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import copy
 import uuid
+from collections import deque
 
 import fastjsonschema
 from fleet_reference.configuration import component, digest
@@ -17,6 +18,7 @@ from fleet_bridge_interfaces.action import ReturnHome
 from fleet_bridge_interfaces.msg import RuntimeState, BridgeHeartbeat
 from nav_msgs.msg import Odometry
 from sensor_msgs.msg import BatteryState, NavSatFix
+from std_msgs.msg import String
 from fleet_bridge_interfaces.srv import GetRuntimeState
 import rclpy
 from rclpy.action import ActionClient
@@ -65,6 +67,12 @@ class RosClient:
         rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
         self.node = Node("fleet_bridge", namespace=config.namespace)
         self.observations = Observations(config)
+        self.simulation_batches = deque(maxlen=32)
+        self.simulation_overflow = False
+        self.simulation_ready = None
+        if self.node.get_parameter("use_sim_time").value:
+            self.node.create_subscription(String, "simulation_evidence",
+                                          self.receive_simulation_batch, 32)
         self.subscriptions = []
         for topic, message_type, reliable, depth in (
                 ("battery", BatteryState, False, 5), ("odometry", Odometry, False, 5),
@@ -233,6 +241,34 @@ class RosClient:
 
     def request_runtime_probe(self):
         self.probe_requested.set()
+
+    def receive_simulation_batch(self, message):
+        if len(message.data.encode()) > 32768:
+            return
+        with self.guard:
+            if len(self.simulation_batches) == self.simulation_batches.maxlen:
+                self.simulation_overflow = True
+                return
+            self.simulation_batches.append(message.data)
+
+    def store_simulation_batches(self, journal, configuration):
+        with self.guard:
+            pending = list(self.simulation_batches)
+            self.simulation_batches.clear()
+            overflow = self.simulation_overflow
+        for raw in pending:
+            batch = journal.simulation_evidence(raw, configuration, overflow)
+            if batch:
+                with self.guard:
+                    self.simulation_ready = (batch["worldInstanceId"], time.monotonic()) if (
+                        batch["contactCoverage"] == "CLEAR" and not batch["missingSamples"]
+                    ) else None
+
+    def simulation_evidence_ready(self, world):
+        with self.guard:
+            return (not self.simulation_overflow and self.simulation_ready is not None
+                    and self.simulation_ready[0] == world
+                    and time.monotonic() - self.simulation_ready[1] < 3)
 
     def permit_heartbeat(self, owner_id, state):
         with self.guard:

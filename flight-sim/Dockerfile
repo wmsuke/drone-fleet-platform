@@ -31,7 +31,7 @@ RUN python3 /opt/flight/battery-world.py
 COPY ros/src/fleet_bridge_interfaces /opt/flight-ros/src/fleet_bridge_interfaces
 COPY ros/src/fleet_reference /opt/flight-ros/src/fleet_reference
 RUN cd /opt/flight-ros && source /opt/ros/jazzy/setup.bash && colcon build
-COPY flight-sim/action_adapter.py flight-sim/smoke.py flight-sim/observations.py flight-sim/test_observations.py /opt/flight/
+COPY flight-sim/action_adapter.py flight-sim/evidence.py flight-sim/smoke.py flight-sim/observations.py flight-sim/test_observations.py /opt/flight/
 ENV PYTHONDONTWRITEBYTECODE=1 RMW_IMPLEMENTATION=rmw_fastrtps_cpp HOME=/tmp ROS_HOME=/tmp/ros-home
 USER 10001:10001
 ENTRYPOINT ["/bin/bash", "-c", "source /opt/ros/jazzy/setup.bash && exec python3 /opt/flight/smoke.py \"$@\"", "flight-sim"]

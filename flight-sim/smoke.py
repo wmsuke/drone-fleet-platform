@@ -13,13 +13,16 @@ from pathlib import Path
 
 from geometry_msgs.msg import Twist
 from nav_msgs.msg import Odometry
-from observations import fleet_namespace, normalize_battery, normalize_odometry
+from observations import fleet_namespace, normalize_battery, normalize_odometry, stamp_ns
 from observations import publisher as fleet_publisher
 from sensor_msgs.msg import BatteryState
 import rclpy
 from rclpy.qos import qos_profile_sensor_data
 from rosgraph_msgs.msg import Clock
 from ros_gz_interfaces.msg import Contacts
+from std_msgs.msg import String
+
+from evidence import Evidence, utc_text
 
 
 root = Path('/tmp/flight-probe')
@@ -43,6 +46,7 @@ fleet_frame = fleet_namespace(args.fleet_device) if args.fleet_device else None
 fleet_output = None
 flight_state = None
 flight_adapter = None
+evidence = None
 executor = None
 latest_odometry = None
 latest_battery = None
@@ -77,6 +81,12 @@ def launch(name, args):
     return process
 
 
+def invalidate_generation(reason):
+    if flight_state.armed:
+        evidence.seal()
+    flight_state.invalidate_generation(reason)
+
+
 def odometry(message):
     global latest_odometry
     latest_odometry = message
@@ -84,7 +94,7 @@ def odometry(message):
         observation = normalize_odometry(message, fleet_frame)
         if observation is None and flight_state is not None:
             with flight_state.lock:
-                flight_state.invalidate_generation("ODOMETRY_INVALID")
+                invalidate_generation("ODOMETRY_INVALID")
         if observation is not None:
             fleet_output.publish(observation)
             if flight_state is not None:
@@ -93,7 +103,7 @@ def odometry(message):
                     stamp = stamp_ns(observation.header.stamp)
                     if state.odometry and stamp <= stamp_ns(state.odometry.header.stamp):
                         if stamp < stamp_ns(state.odometry.header.stamp):
-                            state.invalidate_generation("ODOMETRY_CLOCK_RESET")
+                            invalidate_generation("ODOMETRY_CLOCK_RESET")
                         return
                     previous = stamp_ns(state.odometry.header.stamp) if state.odometry else 0
                     previous_received = state.last_sample
@@ -103,6 +113,7 @@ def odometry(message):
                     state.vehicle.velocity = [v.x, v.y, v.z]
                     state.last_sample = time.monotonic()
                     state.observe_motion(stamp, previous, state.last_sample, previous_received)
+                    evidence.observe(observation, utc_text())
     p, v = message.pose.pose.position, message.twist.twist.linear
     samples.append({'receivedMonotonic': time.monotonic(),
                     'stamp': message.header.stamp.sec + message.header.stamp.nanosec / 1e9,
@@ -180,17 +191,17 @@ try:
             previous = stamp_ns(latest_contact.header.stamp) if latest_contact is not None else 0
             if flight_state is not None:
                 with flight_state.lock:
+                    if stamp > previous:
+                        evidence.contact(stamp, bool(message.contacts))
+                        flight_state.contact_at = time.monotonic()
                     if stamp - previous != 20_000_000:
-                        flight_state.invalidate_generation("CONTACT_SOURCE_GAP")
-                    elif time.monotonic() - flight_state.contact_at > 0.2:
+                        invalidate_generation("CONTACT_SOURCE_GAP")
+                    elif flight_state.contact_at - contact_at > 0.2:
                         flight_state.arrival_start = flight_state.hold_start = None
                     if message.contacts:
                         flight_state.contact_detected = True
-                    if stamp > previous:
-                        flight_state.contact_at = time.monotonic()
             if stamp > previous:
                 latest_contact, contact_at = message, time.monotonic()
-        from action_adapter import stamp_ns
         node.create_subscription(Contacts, contact_topic, observe_contact, 10)
 
     def on_clock(message):
@@ -201,10 +212,12 @@ try:
             with flight_state.lock:
                 clock_ns = stamp_ns(message.clock)
                 if not 0 <= clock_ns - flight_state.clock_ns <= 30_000_000_000:
-                    flight_state.invalidate_generation("CLOCK_RESET")
+                    invalidate_generation("CLOCK_RESET")
                 if clock_ns > flight_state.clock_ns:
                     flight_state.clock_ns = clock_ns
                     flight_state.clock_at = time.monotonic()
+                    if flight_state.server_id == run_id:
+                        evidence.flush(clock_ns)
     node.create_subscription(Clock, '/clock', on_clock, qos_profile_sensor_data)
     publisher = node.create_publisher(Twist, '/X3/gazebo/command/twist', 10)
     deadline = time.monotonic() + (8 if args.expect_ready_timeout else 30)
@@ -242,7 +255,7 @@ try:
                   odometrySamples=len(samples), clockSamples=len(clocks),
                   simTimeRange=[clocks[0], clocks[-1]])
     if args.serve:
-        from action_adapter import FlightAdapter, FlightState, identity, stamp_ns
+        from action_adapter import FlightAdapter, FlightState, identity
         from rclpy.executors import MultiThreadedExecutor
 
         home = before["position"]
@@ -260,6 +273,8 @@ try:
         state.battery_percentage = latest_battery.percentage
         state.battery_stamp = stamp_ns(latest_battery.header.stamp)
         state.battery_at = time.monotonic()
+        evidence = Evidence(state, run_id, node.create_publisher(
+            String, fleet_frame + "/simulation_evidence", 20))
         flight_state = state
         flight_adapter = FlightAdapter(state, publisher, manifest)
         executor = MultiThreadedExecutor(num_threads=4)

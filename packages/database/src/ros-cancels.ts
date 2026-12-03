@@ -17,6 +17,7 @@ import {
   devices,
   bridgeConflicts,
   bridgeHealthEvents,
+  simulationEvidenceEvents,
 } from "./schema.js";
 import type { Database } from "./connection.js";
 import { appendAudit, auditContext } from "./audit.js";
@@ -377,6 +378,7 @@ export function createRosCancelRepository(db: Database) {
           bridgeReports,
           bridgeActionEvents,
           bridgeHealthEvents,
+          simulationEvidenceEvents,
         ]) {
           if (
             (

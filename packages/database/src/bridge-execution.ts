@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { and, asc, eq, lte, sql } from "drizzle-orm";
+import { and, asc, between, eq, lte, notExists, sql } from "drizzle-orm";
 import {
   canonicalBridgeJson,
   type BridgeActionEvent,
@@ -16,6 +16,7 @@ import {
   bridgeCancelEvents,
   rosCommandCancels,
   bridgeHealthEvents,
+  simulationEvidenceEvents,
 } from "./schema.js";
 import type { Database } from "./connection.js";
 import type { Transaction } from "./ros-commands.js";
@@ -29,10 +30,12 @@ const hashBytes = (cdr: string) => {
     : null;
 };
 const terminal = ["SUCCEEDED", "FAILED", "REJECTED", "CANCELLED"];
+type SimulationStop = Extract<
+  BridgeActionEvent,
+  { kind: "STOP_OBSERVATION"; schemaVersion: 2 }
+>;
 
-function validHoldWindow(
-  message: Extract<BridgeActionEvent, { schemaVersion: 2 }>,
-) {
+function validHoldWindow(message: SimulationStop) {
   const { samples } = message;
   const first = samples[0];
   const last = samples.at(-1);
@@ -59,6 +62,54 @@ function validHoldWindow(
         receiveGap <= 200
       );
     })
+  );
+}
+
+async function hasSimulationStopCoverage(
+  tx: Transaction,
+  message: SimulationStop,
+) {
+  const firstSlot = Math.floor(message.samples[0]!.sourceNs / 100_000_000);
+  const lastSlot = Math.floor(message.samples.at(-1)!.sourceNs / 100_000_000);
+  const start = firstSlot - (firstSlot % 10);
+  const end = lastSlot - (lastSlot % 10);
+  const windows = await tx
+    .select({ message: simulationEvidenceEvents.message })
+    .from(simulationEvidenceEvents)
+    .where(
+      and(
+        eq(simulationEvidenceEvents.deviceId, message.deviceId),
+        eq(simulationEvidenceEvents.worldInstanceId, message.serverInstanceId),
+        // The adapter never rearms the same world after a simulation clock reset.
+        eq(simulationEvidenceEvents.clockEpoch, 0),
+        between(simulationEvidenceEvents.fromSequence, start, end),
+        notExists(
+          tx
+            .select({ eventId: conflicts.eventId })
+            .from(conflicts)
+            .where(eq(conflicts.eventId, simulationEvidenceEvents.eventId)),
+        ),
+      ),
+    );
+  if (windows.length !== (end - start) / 10 + 1) return false;
+  const samples = windows.flatMap(({ message: evidence }) => {
+    if (
+      evidence.inputOverflow ||
+      evidence.configurationId !== message.configurationId ||
+      evidence.journalId !== message.journalId ||
+      evidence.batch.contactCoverage !== "CLEAR"
+    )
+      return [];
+    return evidence.batch.samples.filter(
+      ({ sourceSequence }) =>
+        sourceSequence >= firstSlot && sourceSequence <= lastSlot,
+    );
+  });
+  return (
+    samples.length === lastSlot - firstSlot + 1 &&
+    samples.every(
+      ({ contact, goalId }) => contact === "CLEAR" && goalId === message.goalId,
+    )
   );
 }
 
@@ -104,6 +155,12 @@ export function createBridgeExecutionRepository(db: Database) {
               .select()
               .from(bridgeHealthEvents)
               .where(eq(bridgeHealthEvents.eventId, message.eventId))
+          ).length ||
+          (
+            await tx
+              .select()
+              .from(simulationEvidenceEvents)
+              .where(eq(simulationEvidenceEvents.eventId, message.eventId))
           ).length
         ) {
           await tx
@@ -250,6 +307,17 @@ export function createBridgeExecutionRepository(db: Database) {
             next = message.status;
             startedAt = message.startedAt ? new Date(message.startedAt) : null;
             const evidence = message.result;
+            if (
+              evidence &&
+              (message.schemaVersion === 2
+                ? configuration.snapshot.profile.definition.model !==
+                    "gazebo_x3" ||
+                  message.result.observation.worldInstanceId !==
+                    message.serverInstanceId
+                : configuration.snapshot.profile.definition.model ===
+                  "gazebo_x3")
+            )
+              disposition = "CONFLICT";
             if (message.rawResult?.cdr) {
               const raw = Buffer.from(message.rawResult.cdr, "base64");
               if (
@@ -309,6 +377,11 @@ export function createBridgeExecutionRepository(db: Database) {
                   ? "HOLD"
                   : "IDLE") ||
               (message.flightStatus === "HOLD" && !validHoldWindow(message)) ||
+              (message.schemaVersion === 2 &&
+                (result.message.kind !== "EXECUTION" ||
+                  result.message.schemaVersion !== 2 ||
+                  result.message.result.observation.sourceNs >
+                    message.samples[0]!.sourceNs)) ||
               message.speedMmPerSecond > 50 ||
               message.dwellMs < 1000 ||
               end - begin < 1000 ||
@@ -324,6 +397,11 @@ export function createBridgeExecutionRepository(db: Database) {
                 configuration.snapshot.namespace.slice(1) + "/map"
             )
               disposition = "CONFLICT";
+            else if (
+              message.schemaVersion === 2 &&
+              !(await hasSimulationStopCoverage(tx, message))
+            )
+              return null; // A late batch can provide the missing window on retry.
             else {
               await tx
                 .update(targets)

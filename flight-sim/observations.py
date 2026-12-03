@@ -15,6 +15,10 @@ def fleet_namespace(device_id):
     return "/fleet/d_" + device_id.encode("ascii").hex()
 
 
+def stamp_ns(stamp):
+    return stamp.sec * 1_000_000_000 + stamp.nanosec
+
+
 def normalize_odometry(message, namespace):
     # The pinned 3D plugin publishes world pose and model-body twist with
     # identity offsets. base_link here is the model origin, not a ground projection.

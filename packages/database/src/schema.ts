@@ -37,6 +37,33 @@ export const bridgeHealthEvents = pgTable(
   (t) => [index("bridge_health_device_idx").on(t.deviceId, t.receivedAt)],
 );
 
+export const simulationEvidenceEvents = pgTable(
+  "simulation_evidence_events",
+  {
+    eventId: uuid("event_id").primaryKey(),
+    deviceId: varchar("device_id", { length: 64 }).notNull(),
+    worldInstanceId: uuid("world_instance_id").notNull(),
+    clockEpoch: bigint("clock_epoch", { mode: "number" }).notNull(),
+    fromSequence: bigint("from_sequence", { mode: "number" }).notNull(),
+    payloadHash: varchar("payload_hash", { length: 64 }).notNull(),
+    message: jsonb("message")
+      .$type<import("@drone-fleet/protocol").SimulationEvidenceEvent>()
+      .notNull(),
+    receivedAt: timestamp("received_at", {
+      withTimezone: true,
+      mode: "date",
+    }).notNull(),
+  },
+  (t) => [
+    uniqueIndex("simulation_evidence_window_idx").on(
+      t.deviceId,
+      t.worldInstanceId,
+      t.clockEpoch,
+      t.fromSequence,
+    ),
+  ],
+);
+
 export const rosCommandCancels = pgTable(
   "ros_command_cancels",
   {

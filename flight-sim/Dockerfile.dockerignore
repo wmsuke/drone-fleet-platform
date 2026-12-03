@@ -7,6 +7,7 @@
 !flight-sim/test_observations.py
 !flight-sim/battery-world.py
 !flight-sim/action_adapter.py
+!flight-sim/evidence.py
 !ros/src/
 !ros/src/fleet_bridge_interfaces/
 !ros/src/fleet_bridge_interfaces/**

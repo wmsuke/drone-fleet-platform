@@ -79,6 +79,8 @@ class Execution:
         sample = self.ros.observations.execution_sample()
         return (self.owns and runtime is not None and runtime.ready and not runtime.has_active_goal
                 and configuration is not None and sample is not None and sample["battery"] >= 20
+                and (configuration["profile"]["definition"]["model"] != "gazebo_x3"
+                     or self.ros.simulation_evidence_ready(runtime.server_instance_id))
                 and sample["position"]["kind"] == "LOCAL")
 
     def uncertain(self, value, reason, raw=None):
@@ -124,6 +126,18 @@ class Execution:
         raw = bytes(serialize_message(result))
         try:
             frame = config["namespace"][1:] + "/map"
+            simulated = config["profile"]["definition"]["model"] == "gazebo_x3"
+            pose_stamp = result.final_pose.header.stamp
+            velocity_stamp = result.final_velocity.header.stamp
+            source_ns = pose_stamp.sec * 1_000_000_000 + pose_stamp.nanosec
+            if simulated:
+                invalid_stamp = (pose_stamp != velocity_stamp
+                                 or not 0 < source_ns < 2**53
+                                 or not 0 <= pose_stamp.nanosec < 1_000_000_000)
+            else:
+                invalid_stamp = any(
+                    abs(instant(stamp(result.finished_at)) - instant(stamp(sample))) >= 3
+                    for sample in (pose_stamp, velocity_stamp))
             started_at = stamp(result.started_at) if result.started else None
             finished_at = stamp(result.finished_at)
             numeric = [result.home_distance_m, result.stable_duration_s,
@@ -136,10 +150,7 @@ class Execution:
                     or result.final_velocity.header.frame_id != frame
                     or not all(math.isfinite(n) and abs(n) <= 1e9 for n in numeric)
                     or result.home_distance_m < 0 or result.stable_duration_s < 0
-                    or abs(instant(finished_at)
-                           - instant(stamp(result.final_pose.header.stamp))) >= 3
-                    or abs(instant(finished_at)
-                           - instant(stamp(result.final_velocity.header.stamp))) >= 3
+                    or invalid_stamp
                     or instant(finished_at) < instant(value["command"]["timestamp"])
                     or (started_at and (instant(started_at) < instant(value["command"]["timestamp"])
                                         or instant(started_at) >= instant(
@@ -185,6 +196,11 @@ class Execution:
             return
         fields = {"timestamp": finished_at, "status": state, "reason": result.reason,
                   "result": evidence}
+        if simulated:
+            fields["schemaVersion"] = 2
+            evidence["observation"] = {
+                "timeDomain": "ROS", "sourceNs": source_ns,
+                "worldInstanceId": config["serverInstanceId"]}
         if started_at:
             fields["startedAt"] = started_at
         self.commands.event(value["commandId"], "EXECUTION", fields, state)

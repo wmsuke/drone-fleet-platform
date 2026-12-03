@@ -39,6 +39,25 @@ const ready = () =>
     65_000,
   );
 
+if (process.argv[3] === "--reset") {
+  const before = process.argv[4];
+  const after = await until("Gazebo world generation rotation", async () => {
+    const response = await request(device + "/bridge-configuration");
+    const generation = response.body.reported?.configuration.serverInstanceId;
+    return (
+      response.status === 200 &&
+      generation &&
+      generation !== before &&
+      response.body
+    );
+  });
+  assert.equal(after.ready, false);
+  const refused = await request(device + "/commands", { type: "RETURN_HOME" });
+  assert.equal(refused.status, 409);
+  process.stdout.write(JSON.stringify({ before, after, refused }) + "\n");
+  process.exit(0);
+}
+
 const configuration = await ready();
 process.stderr.write(JSON.stringify({ configuration }) + "\n");
 assert.deepEqual(configuration.supportedOperations, ["RETURN_HOME"]);

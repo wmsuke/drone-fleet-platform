@@ -17,6 +17,7 @@ import {
   bridgeCommandConfigurations,
   rosCommandCancels,
   bridgeCancelEvents,
+  simulationEvidenceEvents,
 } from "@drone-fleet/database";
 import {
   bridgeConfigurationEventSchema,
@@ -24,6 +25,7 @@ import {
   bridgeCancelEventSchema,
   bridgeHealthEventSchema,
   rosObservationMessageSchema,
+  simulationEvidenceEventSchema,
 } from "@drone-fleet/protocol";
 import { report } from "../../../packages/protocol/test/fixtures/bridge.mjs";
 import { healthMessage } from "../../../packages/protocol/test/fixtures/bridge-health.mjs";
@@ -80,6 +82,10 @@ describe.skipIf(!enabled)(
         await database!.db.delete(commands).where(eq(commands.commandId, id));
       }
       for (const id of ids)
+        await database!.db
+          .delete(simulationEvidenceEvents)
+          .where(eq(simulationEvidenceEvents.deviceId, id));
+      for (const id of ids)
         await database!.db.delete(devices).where(eq(devices.deviceId, id));
       await database!.client.end();
     });
@@ -110,6 +116,7 @@ describe.skipIf(!enabled)(
       }
       const config = bridgeConfigurationEventSchema.parse({
         ...raw,
+        schemaVersion: simulation ? 2 : 1,
         eventId: randomUUID(),
         journalId: randomUUID(),
         timestamp: source.toISOString(),
@@ -230,57 +237,138 @@ describe.skipIf(!enabled)(
         evidence,
       };
     }
-    it.each(["continuous", "gap", "speed", "late"])(
-      "evaluates a %s simulated stop window",
-      async (window) => {
-        const f = await fixture(true);
-        const terminal = f.event({
-          kind: "EXECUTION",
-          status: "SUCCEEDED",
-          reason: "HOME_REACHED",
-          startedAt: f.time(1).toISOString(),
-          result: f.evidence,
-        });
-        await f.repo.save(terminal, f.time(5));
-        expect(
-          (await f.repo.executionState(f.commandId))!.target.terminalEventId,
-        ).toBe(terminal.eventId);
-        const start = window === "late" ? 20.1 : 10.1;
-        const timestamp = f.time(start + 1.1);
-        const samples = Array.from({ length: 11 }, (_, index) => ({
-          sequence: index + 1,
-          sourceNs: 1_000_000_000 + index * 100_000_000,
-          receivedAt: f.time(start + index / 10).toISOString(),
-          speedMmPerSecond: 0,
-          yawRateMilliRadPerSecond: 0,
-        }));
-        const stop = {
-          kind: "STOP_OBSERVATION",
-          schemaVersion: 2,
-          reason: "STOP_OBSERVED",
-          timestamp: timestamp.toISOString(),
-          terminalEventId: terminal.eventId,
-          flightStatus: "HOLD",
-          speedMmPerSecond: 0,
-          yawRateMilliRadPerSecond: 0,
-          clockEpoch: 1,
-          dwellMs: 1000,
-          poseFrame: f.evidence.poseFrame,
-          firstSampleAt: samples[0]!.receivedAt,
-          lastSampleAt: samples[10]!.receivedAt,
-        };
-        if (window === "gap") samples.splice(3, 3);
-        if (window === "speed") samples[5]!.speedMmPerSecond = 51;
-        const event = f.event({ ...stop, samples });
-        await f.repo.save(event, timestamp);
-        const state = (await f.repo.executionState(f.commandId))!;
-        expect(state.target.stopConfirmed).toBe(window === "continuous");
-        expect(
-          state.events.find((entry) => entry.message.eventId === event.eventId)
-            ?.disposition,
-        ).toBe(window === "continuous" ? "APPLIED" : "CONFLICT");
-      },
-    );
+    it.each([
+      "continuous",
+      "gap",
+      "speed",
+      "late",
+      "contact",
+      "missing-coverage",
+      "conflict",
+    ])("evaluates a %s simulated stop window", async (window) => {
+      const f = await fixture(true);
+      const terminal = f.event({
+        kind: "EXECUTION",
+        status: "SUCCEEDED",
+        reason: "HOME_REACHED",
+        startedAt: f.time(1).toISOString(),
+        schemaVersion: 2,
+        result: {
+          ...f.evidence,
+          observation: {
+            timeDomain: "ROS",
+            sourceNs: 1_000_000_000,
+            worldInstanceId: f.config.configuration.serverInstanceId,
+          },
+        },
+      });
+      await f.repo.save(terminal, f.time(5));
+      expect(
+        (await f.repo.executionState(f.commandId))!.target.terminalEventId,
+      ).toBe(terminal.eventId);
+      const start = window === "late" ? 20.1 : 10.1;
+      const timestamp = f.time(start + 1.1);
+      const samples = Array.from({ length: 11 }, (_, index) => ({
+        sequence: index + 1,
+        sourceNs: 1_000_000_000 + index * 100_000_000,
+        receivedAt: f.time(start + index / 10).toISOString(),
+        speedMmPerSecond: 0,
+        yawRateMilliRadPerSecond: 0,
+      }));
+      const stop = {
+        kind: "STOP_OBSERVATION",
+        schemaVersion: 2,
+        reason: "STOP_OBSERVED",
+        timestamp: timestamp.toISOString(),
+        terminalEventId: terminal.eventId,
+        flightStatus: "HOLD",
+        speedMmPerSecond: 0,
+        yawRateMilliRadPerSecond: 0,
+        clockEpoch: 1,
+        dwellMs: 1000,
+        poseFrame: f.evidence.poseFrame,
+        firstSampleAt: samples[0]!.receivedAt,
+        lastSampleAt: samples[10]!.receivedAt,
+      };
+      if (window === "gap") samples.splice(3, 3);
+      if (window === "speed") samples[5]!.speedMmPerSecond = 51;
+      const event = f.event({ ...stop, samples });
+      const { configuration } = f.config;
+      if (window !== "missing-coverage") {
+        for (const fromSequence of [10, 20]) {
+          const contact = window === "contact" ? "CONTACT" : "CLEAR";
+          const batch = simulationEvidenceEventSchema.parse({
+            schemaVersion: 2,
+            kind: "SIMULATION_EVIDENCE",
+            deviceId: f.id,
+            sessionId: f.config.sessionId,
+            journalId: f.config.journalId,
+            eventId: randomUUID(),
+            timestamp: timestamp.toISOString(),
+            sequence: fromSequence,
+            serverInstanceId: configuration.serverInstanceId,
+            configurationId: f.config.configurationId,
+            adapterConfigurationId: configuration.adapterConfigurationId,
+            inputOverflow: false,
+            batch: {
+              worldInstanceId: configuration.serverInstanceId,
+              clockEpoch: 0,
+              fromSequence,
+              expectedSamples: 10,
+              missingSamples: 0,
+              contactThroughNs: (fromSequence + 10) * 100_000_000,
+              contactCoverage: contact,
+              poseFrame: f.evidence.poseFrame,
+              velocityFrame: configuration.namespace.slice(1) + "/base_link",
+              samples: Array.from({ length: 10 }, (_, index) => ({
+                sourceSequence: fromSequence + index,
+                sourceNs: (fromSequence + index) * 100_000_000,
+                observedAt: f.time(start).toISOString(),
+                goalId: f.goalId,
+                poseMm: { x: 0, y: 0, z: 1000 },
+                orientationMillionths: { x: 0, y: 0, z: 0, w: 1_000_000 },
+                linearMmPerSecond: { x: 0, y: 0, z: 0 },
+                angularMilliRadPerSecond: { x: 0, y: 0, z: 0 },
+                batteryBasisPoints: 8200,
+                mode: "HOLD",
+                constraint: null,
+                contact,
+              })),
+            },
+          });
+          const receipt = await f.repo.save(batch, timestamp);
+          expect(receipt).toMatchObject({
+            eventId: batch.eventId,
+            status: "STORED",
+          });
+          expect(await f.repo.save(batch, f.time(start + 2))).toEqual(receipt);
+          if (window === "conflict")
+            expect(
+              await f.repo.save(
+                {
+                  ...batch,
+                  eventId: fromSequence === 10 ? batch.eventId : randomUUID(),
+                  inputOverflow: true,
+                },
+                timestamp,
+              ),
+            ).toBeNull();
+        }
+      }
+      await f.repo.save(event, timestamp);
+      const state = (await f.repo.executionState(f.commandId))!;
+      expect(state.target.stopConfirmed).toBe(window === "continuous");
+      expect(
+        state.events.find((entry) => entry.message.eventId === event.eventId)
+          ?.disposition,
+      ).toBe(
+        window === "continuous"
+          ? "APPLIED"
+          : ["contact", "missing-coverage", "conflict"].includes(window)
+            ? undefined
+            : "CONFLICT",
+      );
+    });
     it("serves dashboard contracts, rejects unsupported operations and records reasoned cancellation", async () => {
       const f = await fixture();
       const configuration = await f.app.inject({

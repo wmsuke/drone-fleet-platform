@@ -14,11 +14,8 @@ from fleet_reference.configuration import LIMITS, canonical, digest
 from fleet_reference.model import Config
 from fleet_reference.nodes import ReferenceAdapter, State, seconds, state_qos, utc
 from geometry_msgs.msg import Twist
+from observations import stamp_ns
 from rclpy.callback_groups import ReentrantCallbackGroup
-
-
-def stamp_ns(stamp):
-    return stamp.sec * 1_000_000_000 + stamp.nanosec
 
 
 def world_to_body(vector, orientation):
@@ -142,7 +139,7 @@ class FlightAdapter(ReferenceAdapter):
             snapshot.header.stamp = Time(sec=sec, nanosec=nanosec)
             snapshot.home_pose.header.stamp = snapshot.header.stamp
             snapshot.home_pose.pose.orientation = s.home_orientation
-            if (not s.armed or time.monotonic() - s.contact_at > 0.2
+            if (not s.armed or s.contact_detected or time.monotonic() - s.contact_at > 0.2
                     or (s.last_terminal and s.vehicle.status == "HOLD"
                         and (s.hold_start is None or s.odometry is None
                              or stamp_ns(s.odometry.header.stamp) - s.hold_start < 1e9))):
@@ -204,7 +201,8 @@ class FlightAdapter(ReferenceAdapter):
                 result.started_at = started
             result.finished_at = utc()
             result.reason = reason
-            stamp = result.finished_at
+            stamp = (s.odometry.header.stamp if s.odometry and
+                     time.monotonic() - s.last_sample <= 0.2 else Time())
             result.final_pose = s.pose(stamp)
             result.final_velocity = s.velocity(stamp)
             q = s.odometry.pose.pose.orientation
@@ -260,11 +258,14 @@ def identity(state, package_sha, world_sha):
     import platform
     adapter_sha = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
     controller = hashlib.sha256(Path("/opt/flight/smoke.py").read_bytes()).hexdigest()
+    evidence = hashlib.sha256(Path("/opt/flight/evidence.py").read_bytes()).hexdigest()
+    observations = hashlib.sha256(Path("/opt/flight/observations.py").read_bytes()).hexdigest()
     contact = hashlib.sha256(
         Path("/opt/flight-contact/build/libfleet_contact_monitor.so").read_bytes()
     ).hexdigest()
     runtime_sha = digest({"packages": package_sha, "world": world_sha, "adapter": adapter_sha,
-                          "controller": controller, "contact": contact})
+                          "controller": controller, "contact": contact, "evidence": evidence,
+                          "observations": observations})
     state.config = SimpleNamespace(device_id=state.config.device_id, scenario="success",
         result_cache_sec=900.0, digest=digest({"runtime": runtime_sha, "homeId": state.home_id,
         "homeMm": [round(v * 1000) for v in state.vehicle.home]}))

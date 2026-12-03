@@ -145,7 +145,7 @@ export const adapterConfigurationSchema = z
 export const bridgeConfigurationSchema = adapterConfigurationSchema
   .extend({ bridge: component })
   .strict();
-export const bridgeConfigurationEventSchema = z
+const bridgeConfigurationEventBase = z
   .object({
     ...messageBaseSchema.shape,
     kind: z.literal("CONFIGURATION"),
@@ -159,6 +159,26 @@ export const bridgeConfigurationEventSchema = z
     configuration: bridgeConfigurationSchema,
   })
   .strict();
+export const bridgeConfigurationEventSchema = z.discriminatedUnion(
+  "schemaVersion",
+  [
+    bridgeConfigurationEventBase.extend({
+      configuration: bridgeConfigurationSchema.extend({
+        profile: bridgeConfigurationSchema.shape.profile.extend({
+          definition: z.union(capabilityProfileSchema.options.slice(0, 2)),
+        }),
+      }),
+    }),
+    bridgeConfigurationEventBase.extend({
+      schemaVersion: z.literal(2),
+      configuration: bridgeConfigurationSchema.extend({
+        profile: bridgeConfigurationSchema.shape.profile.extend({
+          definition: capabilityProfileSchema.options[2],
+        }),
+      }),
+    }),
+  ],
+);
 const eventBase = z.object({
   ...messageBaseSchema.shape,
   eventId: uuid,
@@ -240,6 +260,17 @@ export const bridgeResultEvidenceSchema = z
     stableDurationMs: metric,
   })
   .strict();
+const simulationResult = bridgeResultEvidenceSchema
+  .extend({
+    observation: z
+      .object({
+        timeDomain: z.literal("ROS"),
+        sourceNs: counter,
+        worldInstanceId: uuid,
+      })
+      .strict(),
+  })
+  .strict();
 const executionBase = eventBase.extend({
   kind: z.literal("EXECUTION"),
   reason: bridgeReasonSchema,
@@ -302,6 +333,19 @@ export const bridgeActionEventSchema = z.union([
         status: z.literal(status),
         startedAt: messageBaseSchema.shape.timestamp,
         result: bridgeResultEvidenceSchema,
+      })
+      .strict(),
+  ),
+  ...(["SUCCEEDED", "FAILED", "CANCELLED", "REJECTED"] as const).map((status) =>
+    executionBase
+      .extend({
+        schemaVersion: z.literal(2),
+        status: z.literal(status),
+        startedAt:
+          status === "REJECTED"
+            ? z.never().optional()
+            : messageBaseSchema.shape.timestamp,
+        result: simulationResult,
       })
       .strict(),
   ),
@@ -563,11 +607,66 @@ export const bridgeHealthEventSchema = z.discriminatedUnion("ready", [
   }),
 ]);
 export type BridgeHealthEvent = z.infer<typeof bridgeHealthEventSchema>;
+export const simulationEvidenceBatchSchema = z
+  .object({
+    worldInstanceId: uuid,
+    clockEpoch: metric,
+    fromSequence: metric,
+    expectedSamples: z.literal(10),
+    missingSamples: z.number().int().min(0).max(10),
+    contactThroughNs: metric.nullable(),
+    contactCoverage: z.enum(["CLEAR", "CONTACT", "UNKNOWN"]),
+    samples: z
+      .array(
+        z
+          .object({
+            sourceSequence: metric,
+            sourceNs: counter,
+            observedAt: messageBaseSchema.shape.timestamp,
+            goalId: uuid.nullable(),
+            poseMm: vector,
+            orientationMillionths: vector.extend({
+              w: z.number().int().safe(),
+            }),
+            linearMmPerSecond: vector,
+            angularMilliRadPerSecond: vector,
+            batteryBasisPoints: z.number().int().min(0).max(10000).nullable(),
+            mode: z.enum(["HOLD", "RETURNING_HOME", "UNKNOWN"]),
+            constraint: adapterRejectionReasonSchema.nullable(),
+            contact: z.enum(["CLEAR", "CONTACT", "UNKNOWN"]),
+          })
+          .strict(),
+      )
+      .max(10),
+    poseFrame: z.string().max(192),
+    velocityFrame: z.string().max(192),
+  })
+  .strict();
+export const simulationEvidenceEventSchema = z
+  .object({
+    ...messageBaseSchema.shape,
+    schemaVersion: z.literal(2),
+    kind: z.literal("SIMULATION_EVIDENCE"),
+    eventId: uuid,
+    sessionId: uuid,
+    journalId: uuid,
+    sequence: counter,
+    configurationId: digest,
+    adapterConfigurationId: digest,
+    serverInstanceId: uuid,
+    inputOverflow: z.boolean(),
+    batch: simulationEvidenceBatchSchema,
+  })
+  .strict();
+export type SimulationEvidenceEvent = z.infer<
+  typeof simulationEvidenceEventSchema
+>;
 export const bridgeEventMessageSchema = z.union([
   bridgeHealthEventSchema,
   bridgeCancelEventSchema,
   bridgeConfigurationEventSchema,
   bridgeActionEventSchema,
+  simulationEvidenceEventSchema,
 ]);
 export type BridgeActionEvent = z.infer<typeof bridgeActionEventSchema>;
 export type BridgeConfigurationEvent = z.infer<

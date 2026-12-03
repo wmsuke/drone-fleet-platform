@@ -1,8 +1,17 @@
 """Regression coverage for fixed X3 frames and malformed source observations."""
 
 import math
+import json
+import time
 import unittest
-from action_adapter import world_to_body
+import uuid
+from types import SimpleNamespace
+from unittest.mock import Mock
+from action_adapter import FlightState, world_to_body
+from evidence import Evidence, utc_text
+from fleet_bridge_interfaces.action import ReturnHome
+from fleet_reference.nodes import ReferenceAdapter, utc
+from rclpy.action import GoalResponse
 
 from geometry_msgs.msg import Quaternion
 from nav_msgs.msg import Odometry
@@ -24,6 +33,76 @@ def x3_observation():
 
 
 class ObservationTests(unittest.TestCase):
+    def test_evidence_counts_missing_slots_and_contact_windows(self):
+        state = SimpleNamespace(clock_ns=1_000_000_000, frame="fleet/test/map",
+                                config=SimpleNamespace(digest="a" * 64),
+                                active=None, last_terminal=None, armed=True,
+                                battery_percentage=0.8, battery_at=time.monotonic(),
+                                vehicle=SimpleNamespace(status="HOLD"), check=lambda: None)
+        publisher = Mock()
+        evidence = Evidence(state, "world", publisher)
+        sample = x3_observation()
+        sample.header.stamp.sec = 2
+        sample.header.stamp.nanosec = 0
+        evidence.observe(sample, utc_text())
+        evidence.observe(sample, utc_text())
+        for i in range(1, 51):
+            if i != 2:
+                evidence.contact(2_000_000_000 + i * 20_000_000, i == 20)
+        evidence.flush(3_100_000_000)
+        batch = json.loads(publisher.publish.call_args.args[0].data)["batch"]
+        self.assertEqual(batch["fromSequence"], 20)
+        self.assertEqual(batch["missingSamples"], 9)
+        self.assertEqual(batch["contactCoverage"], "CONTACT")
+        self.assertEqual(batch["contactThroughNs"], 3_000_000_000)
+        self.assertEqual(batch["samples"][0]["contact"], "UNKNOWN")
+
+    def test_x3_rejects_unavailable_sensors_contact_reset_and_heartbeat_loss(self):
+        orientation = Quaternion(w=1.0)
+        state = FlightState("gazebo-x3", [0, 0, 1], orientation, "a" * 64)
+        state.vehicle.position = [0, 0, 1]
+        state.odometry = x3_observation()
+        now = time.monotonic()
+        state.last_sample = state.clock_at = state.contact_at = now
+        state.heartbeat_at = now
+        state.owner = "test-owner"
+        adapter = SimpleNamespace(state=state)
+
+        def reject(reason, server_id=None):
+            request = ReturnHome.Goal()
+            goal = uuid.uuid4()
+            request.goal_id.uuid = list(goal.bytes)
+            request.command_id = str(uuid.uuid4())
+            request.device_id = state.config.device_id
+            request.owner_id = state.owner
+            request.server_instance_id = server_id or state.server_id
+            request.expected_configuration_id = state.config.digest
+            request.home_id = state.home_id
+            request.frame_id = state.frame
+            request.expires_at = utc()
+            request.expires_at.sec += 30
+            request.result_deadline.sec = request.expires_at.sec + 90
+            self.assertEqual(ReferenceAdapter.goal(adapter, request), GoalResponse.REJECT)
+            self.assertEqual(state.rejections[goal.bytes], reason)
+            self.assertIsNone(state.active)
+
+        reject("SENSOR_STALE")
+        state.battery_at = now
+        state.battery_percentage = 0.1
+        reject("LOW_BATTERY")
+        state.battery_percentage = 0.8
+        self.assertIsNone(state.check())
+        state.contact_detected = True
+        reject("POLICY_REJECTED")
+        state.contact_detected = False
+        state.heartbeat_at = 0
+        reject("BRIDGE_WATCHDOG")
+        original = state.server_id
+        state.invalidate_generation("CLOCK_RESET")
+        self.assertNotEqual(original, state.server_id)
+        reject("CONFIGURATION_MISMATCH", server_id=original)
+        reject("POLICY_REJECTED")
+
     def test_world_pose_and_body_velocity_keep_their_axes(self):
         source = x3_observation()
         namespace = fleet_namespace("gazebo-x3")
