@@ -9,6 +9,10 @@ const retryable = new Set([
   "ROS_OBSERVATION_UNAVAILABLE",
 ]);
 
+export function isRosReadinessRejection(response) {
+  return response.status === 409 && retryable.has(response.body.error);
+}
+
 // 受付前の明示的な拒否だけを再評価する。POST応答不明や別keyで穴埋めしない。
 export async function acceptFleetOperation({
   api,
@@ -57,7 +61,7 @@ export async function acceptFleetOperation({
           ...response,
           acceptance: { key, attempts, elapsedMs: performance.now() - started },
         };
-      if (response.status !== 409 || !retryable.has(response.body.error))
+      if (!isRosReadinessRejection(response))
         throw Error(
           `fleet operation not accepted: ${response.status} ${JSON.stringify(response.body)} key=${key}`,
         );

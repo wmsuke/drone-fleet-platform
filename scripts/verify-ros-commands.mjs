@@ -11,7 +11,10 @@ import { Buffer } from "node:buffer";
 import { performance } from "node:perf_hooks";
 import { appendFileSync, readFileSync } from "node:fs";
 import { evidenceLog } from "./ros-e2e-report.mjs";
-import { acceptFleetOperation } from "./ros-e2e-acceptance.mjs";
+import {
+  acceptFleetOperation,
+  isRosReadinessRejection,
+} from "./ros-e2e-acceptance.mjs";
 import {
   verifyNamespaceAndFeedback,
   reconcile,
@@ -191,21 +194,16 @@ function publish(kind, body, target = device) {
     JSON.stringify(body),
   );
 }
-async function send(type = "RETURN_HOME", refreshHealth = false) {
+async function send() {
   const path = `/devices/${device}/commands`;
-  let r = await api(path, { type });
+  const command = { type: "RETURN_HOME" };
+  let r = await api(path, command);
   // Only a definitive pre-acceptance rejection permits another POST.
   // A transport error escapes directly, since acceptance could have occurred.
-  for (
-    let attempt = 1;
-    refreshHealth &&
-    attempt < 3 &&
-    r.status === 409 &&
-    r.body.error === "ROS_HEALTH_UNAVAILABLE";
-    attempt++
-  ) {
+  for (let attempt = 1; attempt < 3 && isRosReadinessRejection(r); attempt++) {
+    await setTimeout(1000);
     await ready();
-    r = await api(path, { type });
+    r = await api(path, command);
   }
   assert.equal(r.status, 202, JSON.stringify(r.body));
   const wire = payload(r.body.commandId);
@@ -645,7 +643,7 @@ await verifyCancellations({
 evidence.begin("server-generation-changed");
 await switchReference("commands", "ros-command-generation");
 await switchDevice("ros-command-generation", "AFTER_SEND_GOAL");
-const changed = await send("RETURN_HOME", true);
+const changed = await send();
 await barrier(changed.id);
 await until(() => runtime().acceptedCount === 1, "generation fixture accepted");
 const originalServer = runtime().serverInstanceId;
