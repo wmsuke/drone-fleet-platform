@@ -82,6 +82,9 @@ def odometry(message):
     latest_odometry = message
     if fleet_output is not None:
         observation = normalize_odometry(message, fleet_frame)
+        if observation is None and flight_state is not None:
+            with flight_state.lock:
+                flight_state.invalidate_generation()
         if observation is not None:
             fleet_output.publish(observation)
             if flight_state is not None:
@@ -90,13 +93,16 @@ def odometry(message):
                     stamp = stamp_ns(observation.header.stamp)
                     if state.odometry and stamp <= stamp_ns(state.odometry.header.stamp):
                         if stamp < stamp_ns(state.odometry.header.stamp):
-                            state.armed = False
+                            state.invalidate_generation()
                         return
+                    previous = stamp_ns(state.odometry.header.stamp) if state.odometry else 0
+                    previous_received = state.last_sample
                     state.odometry = observation
                     p, v = observation.pose.pose.position, observation.twist.twist.linear
                     state.vehicle.position = [p.x, p.y, p.z]
                     state.vehicle.velocity = [v.x, v.y, v.z]
                     state.last_sample = time.monotonic()
+                    state.observe_motion(stamp, previous, state.last_sample, previous_received)
     p, v = message.pose.pose.position, message.twist.twist.linear
     samples.append({'receivedMonotonic': time.monotonic(),
                     'stamp': message.header.stamp.sec + message.header.stamp.nanosec / 1e9,
@@ -170,15 +176,19 @@ try:
     if args.serve:
         def observe_contact(message):
             global latest_contact, contact_at
-            if (latest_contact is not None and
-                    stamp_ns(message.header.stamp) <= stamp_ns(latest_contact.header.stamp)):
-                return
-            latest_contact, contact_at = message, time.monotonic()
+            stamp = stamp_ns(message.header.stamp)
+            previous = stamp_ns(latest_contact.header.stamp) if latest_contact is not None else 0
             if flight_state is not None:
                 with flight_state.lock:
-                    flight_state.contact_at = contact_at
+                    if (stamp - previous != 20_000_000
+                            or time.monotonic() - flight_state.contact_at > 0.2):
+                        flight_state.invalidate_generation()
                     if message.contacts:
                         flight_state.contact_detected = True
+                    if stamp > previous:
+                        flight_state.contact_at = time.monotonic()
+            if stamp > previous:
+                latest_contact, contact_at = message, time.monotonic()
         from action_adapter import stamp_ns
         node.create_subscription(Contacts, contact_topic, observe_contact, 10)
 
@@ -188,10 +198,11 @@ try:
             clocks.append(clock)
         else:
             with flight_state.lock:
-                if clock < flight_state.clock:
-                    flight_state.armed = False
-                if clock > flight_state.clock:
-                    flight_state.clock = clock
+                clock_ns = stamp_ns(message.clock)
+                if not 0 <= clock_ns - flight_state.clock_ns <= 30_000_000_000:
+                    flight_state.invalidate_generation()
+                if clock_ns > flight_state.clock_ns:
+                    flight_state.clock_ns = clock_ns
                     flight_state.clock_at = time.monotonic()
     node.create_subscription(Clock, '/clock', on_clock, qos_profile_sensor_data)
     publisher = node.create_publisher(Twist, '/X3/gazebo/command/twist', 10)
@@ -205,6 +216,7 @@ try:
     hover = Twist()
     spin_sim(3, hover)
     before = samples[-1]
+    home_orientation = latest_odometry.pose.pose.orientation
     up = Twist()
     up.linear.z = 0.3
     spin_sim(3, up)
@@ -228,11 +240,12 @@ try:
         home = before["position"]
         assert 0.5 <= home[2] <= 3.0
         assert after["position"][2] - home[2] >= 0.5
-        state = FlightState(args.fleet_device, home, result["worldSha256"])
+        state = FlightState(args.fleet_device, home, home_orientation, result["worldSha256"])
+        state.server_id = run_id
         manifest = identity(state, result["packagesSha256"], result["worldSha256"])
         assert latest_contact is not None and not latest_contact.contacts
         state.contact_at = contact_at
-        state.clock, state.clock_at = clocks[-1], time.monotonic()
+        state.clock_ns, state.clock_at = round(clocks[-1] * 1e9), time.monotonic()
         state.odometry = normalize_odometry(latest_odometry, fleet_frame)
         state.vehicle.position = after["position"]
         state.last_sample = time.monotonic()

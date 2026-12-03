@@ -108,20 +108,39 @@ for (const result of [cancelled, returned]) {
     (entry) => entry.message.kind === "STOP_OBSERVATION",
   );
   assert.equal(stop?.disposition, "APPLIED");
+  assert.equal(stop.message.schemaVersion, 2);
   assert.equal(stop.message.flightStatus, "HOLD");
   assert(stop.message.yawRateMilliRadPerSecond <= 50);
   assert.equal(stop.message.goalId, result.target.goalId);
+  const { samples } = stop.message;
+  assert(samples.at(-1).sourceNs - samples[0].sourceNs >= 1e9);
+  for (const [index, sample] of samples.entries()) {
+    assert(sample.speedMmPerSecond <= 50);
+    assert(sample.yawRateMilliRadPerSecond <= 50);
+    if (index > 0) {
+      assert.equal(sample.sequence, samples[index - 1].sequence + 1);
+      assert(sample.sourceNs - samples[index - 1].sourceNs <= 200_000_000);
+    }
+  }
 }
 const history = await request(device + "/observations?limit=100");
 assert.equal(history.status, 200);
+const seconds = ({ sec, nanosec }) => sec + nanosec / 1e9;
 assert(
-  history.body.some(
-    ({ message }) =>
+  history.body.some(({ message }) => {
+    const { flightStatus, position } = message.payload.quality;
+    return (
       message.payload.flightStatus === "HOLD" &&
+      flightStatus.timeDomain === "ROS" &&
+      position.timeDomain === "ROS" &&
+      flightStatus.clockEpoch === position.clockEpoch &&
+      position.stamp &&
+      Math.abs(seconds(flightStatus.stamp) - seconds(position.stamp)) <= 1 &&
       message.payload.diagnostics.some(
         (diagnostic) => diagnostic.name === "gazebo_x3",
-      ),
-  ),
+      )
+    );
+  }),
 );
 process.stdout.write(
   JSON.stringify({ cancelled, returned, refusal }, null, 2) + "\n",

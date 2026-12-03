@@ -4,8 +4,10 @@ import hashlib
 import math
 from pathlib import Path
 import time
+import uuid
 from types import SimpleNamespace
 
+from builtin_interfaces.msg import Time
 from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus
 from fleet_bridge_interfaces.action import ReturnHome
 from fleet_reference.configuration import LIMITS, canonical, digest
@@ -28,27 +30,53 @@ def world_to_body(vector, orientation):
 
 
 class FlightState(State):
-    def __init__(self, device, home, world_sha):
+    def __init__(self, device, home, home_orientation, world_sha):
         super().__init__(Config(device))
         self.world_sha = world_sha
         self.vehicle.home = home
+        self.home_orientation = home_orientation
+        self.arrival_start = None
+        self.hold_start = None
         self.vehicle.status = "HOLD"
         self.battery_percentage = math.nan
         self.odometry = None
         self.battery_at = 0.0
         self.battery_stamp = 0
-        self.clock = 0
+        self.clock_ns = 0
         self.clock_at = 0.0
         self.contact_at = 0.0
         self.contact_detected = False
         self.armed = True  # Set only after the bounded local takeoff fixture.
 
+    def invalidate_generation(self):
+        if self.armed:
+            self.server_id = str(uuid.uuid4())
+            self.armed = False
+        self.arrival_start = self.hold_start = None
+
+    def observe_motion(self, stamp, previous, received, previous_received):
+        moving = (math.hypot(*self.vehicle.velocity) > 0.05
+                  or abs(self.odometry.twist.twist.angular.z) > 0.05)
+        gap = (not 0 < stamp - previous <= 200_000_000
+               or received - previous_received > 0.2)
+        if moving or gap or self.check():
+            self.arrival_start = self.hold_start = None
+            return
+        if self.vehicle.status == "HOLD":
+            if self.hold_start is None:
+                self.hold_start = stamp
+        elif self.vehicle.status == "RETURNING_HOME":
+            if self.vehicle.distance > 0.2:
+                self.arrival_start = None
+            elif self.arrival_start is None:
+                self.arrival_start = stamp
+
     def check(self):
         now = time.monotonic()
         if not self.armed or self.contact_detected:
             return "POLICY_REJECTED"
-        if (now - self.last_sample >= 3 or now - self.battery_at >= 3
-                or now - self.clock_at >= 3 or now - self.contact_at >= 3 or not self.odometry):
+        if (now - self.last_sample > 0.2 or now - self.battery_at >= 3
+                or now - self.clock_at > 0.2 or now - self.contact_at > 0.2 or not self.odometry):
             return "SENSOR_STALE"
         if not 0.5 <= self.vehicle.position[2] <= 3:
             return "POLICY_REJECTED"
@@ -108,8 +136,17 @@ class FlightAdapter(ReferenceAdapter):
     def snapshot(self):
         with self.state.lock:
             snapshot = super().snapshot()
-            if not self.state.armed or time.monotonic() - self.state.contact_at >= 3:
+            s = self.state
+            sec, nanosec = divmod(s.clock_ns, 1_000_000_000)
+            snapshot.header.stamp = Time(sec=sec, nanosec=nanosec)
+            snapshot.home_pose.header.stamp = snapshot.header.stamp
+            snapshot.home_pose.pose.orientation = s.home_orientation
+            if (not s.armed or time.monotonic() - s.contact_at > 0.2
+                    or (s.last_terminal and s.vehicle.status == "HOLD"
+                        and (s.hold_start is None or s.odometry is None
+                             or stamp_ns(s.odometry.header.stamp) - s.hold_start < 1e9))):
                 snapshot.flight_status = "UNKNOWN"
+                snapshot.ready = False
             return snapshot
 
     def publish_diagnostics(self):
@@ -153,6 +190,7 @@ class FlightAdapter(ReferenceAdapter):
         s = self.state
         with s.lock:
             s.vehicle.status = "HOLD" if s.armed else "UNKNOWN"
+            s.hold_start = s.arrival_start = None
             self.command_publisher.publish(Twist())
             s.reason = reason
             s.last_terminal, s.active = s.active, None
@@ -191,8 +229,7 @@ class FlightAdapter(ReferenceAdapter):
             started = utc()
             monotonic_start = time.monotonic()
             s.vehicle.status = "RETURNING_HOME"
-        stable_from = None
-        last_stamp = None
+            s.arrival_start = s.hold_start = None
         while not s.stopping:
             with s.lock:
                 if handle.is_cancel_requested:
@@ -203,17 +240,9 @@ class FlightAdapter(ReferenceAdapter):
                 if time.time() >= seconds(request.result_deadline) or time.monotonic() - monotonic_start >= 60:
                     return self.finish(handle, "abort", "RESULT_DEADLINE", started, 0.0)
                 stamp = stamp_ns(s.odometry.header.stamp)
-                if stamp != last_stamp:
-                    if (last_stamp is None or not 0 < stamp - last_stamp <= 200_000_000
-                            or s.vehicle.distance > 0.2 or math.hypot(*s.vehicle.velocity) > 0.05
-                            or abs(s.odometry.twist.twist.angular.z) > 0.05):
-                        stable_from = None
-                    elif stable_from is None:
-                        stable_from = stamp
-                    elif stamp - stable_from >= 1_000_000_000:
-                        return self.finish(handle, "succeed", "HOME_REACHED", started,
-                                           (stamp - stable_from) / 1e9)
-                    last_stamp = stamp
+                if s.arrival_start is not None and stamp - s.arrival_start >= 1_000_000_000:
+                    return self.finish(handle, "succeed", "HOME_REACHED", started,
+                                       (stamp - s.arrival_start) / 1e9)
                 feedback = ReturnHome.Feedback()
                 feedback.goal_id = handle.goal_id
                 feedback.server_instance_id = s.server_id

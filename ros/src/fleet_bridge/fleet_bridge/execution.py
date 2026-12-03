@@ -1,7 +1,7 @@
 """SQLite owner threadでAction状態を進める。ROS待ち・MQTT接続と原子性を偽らない。"""
 
 import base64
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import math
@@ -287,9 +287,26 @@ class Execution:
         linear = sample["position"]["velocity"]["linear"]
         speed = math.sqrt(sum(linear[a]**2 for a in ("x", "y", "z")))
         sampled = sample["positionReceivedAt"]
-        angular = sample["position"]["velocity"]["angular"]
-        if (stop_mode == "HOLD" and abs(angular["z"]) > 0.05):
-            self.stop_since.pop(command_id, None)
+        if stop_mode == "HOLD":
+            window = self.ros.observations.hold_window(terminal["timestamp"])
+            if window:
+                epoch, samples = window
+                first, last = samples[0], samples[-1]
+                elapsed = (datetime.fromisoformat(last["receivedAt"])
+                           - datetime.fromisoformat(first["receivedAt"]))
+                utc_dwell = elapsed // timedelta(milliseconds=1)
+                if utc_dwell < 1000:
+                    return
+                self.commands.event(command_id, "STOP_OBSERVATION", {
+                    "schemaVersion": 2, "reason": "STOP_OBSERVED",
+                    "terminalEventId": terminal["eventId"], "flightStatus": "HOLD",
+                    "speedMmPerSecond": max(x["speedMmPerSecond"] for x in samples),
+                    "yawRateMilliRadPerSecond": max(x["yawRateMilliRadPerSecond"] for x in samples),
+                    "dwellMs": min((last["sourceNs"] - first["sourceNs"]) // 1_000_000,
+                                   utc_dwell),
+                    "poseFrame": sample["position"]["frameId"], "clockEpoch": epoch,
+                    "firstSampleAt": first["receivedAt"], "lastSampleAt": last["receivedAt"],
+                    "samples": samples})
             return
         if speed > 0.05 or instant(sampled) < instant(terminal["timestamp"]):
             self.stop_since.pop(command_id, None)
@@ -299,8 +316,6 @@ class Execution:
             self.commands.event(command_id, "STOP_OBSERVATION", {
                 "reason": "STOP_OBSERVED", "terminalEventId": terminal["eventId"],
                 "flightStatus": stop_mode, "speedMmPerSecond": math.ceil(speed * 1000),
-                **({"yawRateMilliRadPerSecond": math.ceil(abs(angular["z"]) * 1000)}
-                   if stop_mode == "HOLD" else {}),
                 "dwellMs": math.floor((instant(sampled) - instant(first)) * 1000),
                 "poseFrame": sample["position"]["frameId"],
                 "firstSampleAt": first, "lastSampleAt": sampled})

@@ -314,13 +314,42 @@ export const bridgeActionEventSchema = z.union([
       kind: z.literal("STOP_OBSERVATION"),
       reason: z.literal("STOP_OBSERVED"),
       terminalEventId: uuid,
-      flightStatus: z.enum(["IDLE", "HOLD"]),
+      flightStatus: z.literal("IDLE"),
       speedMmPerSecond: metric,
-      yawRateMilliRadPerSecond: metric.optional(),
       dwellMs: metric,
       poseFrame: z.string().max(192),
       firstSampleAt: messageBaseSchema.shape.timestamp,
       lastSampleAt: messageBaseSchema.shape.timestamp,
+    })
+    .strict(),
+  eventBase
+    .extend({
+      schemaVersion: z.literal(2),
+      kind: z.literal("STOP_OBSERVATION"),
+      reason: z.literal("STOP_OBSERVED"),
+      terminalEventId: uuid,
+      flightStatus: z.literal("HOLD"),
+      speedMmPerSecond: metric,
+      yawRateMilliRadPerSecond: metric,
+      dwellMs: metric,
+      poseFrame: z.string().max(192),
+      firstSampleAt: messageBaseSchema.shape.timestamp,
+      lastSampleAt: messageBaseSchema.shape.timestamp,
+      clockEpoch: metric,
+      samples: z
+        .array(
+          z
+            .object({
+              sequence: counter,
+              sourceNs: counter,
+              receivedAt: messageBaseSchema.shape.timestamp,
+              speedMmPerSecond: metric,
+              yawRateMilliRadPerSecond: metric,
+            })
+            .strict(),
+        )
+        .min(6)
+        .max(256),
     })
     .strict(),
 ]);

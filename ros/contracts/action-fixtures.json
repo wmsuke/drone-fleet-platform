@@ -266,8 +266,79 @@
       "speedMmPerSecond": 0,
       "dwellMs": 1000,
       "poseFrame": "fleet/map",
-      "firstSampleAt": "2026-11-06T03:00:01.000Z",
+      "firstSampleAt": "2026-11-06T03:00:09.000Z",
       "lastSampleAt": "2026-11-06T03:00:10.000Z"
+    }
+  },
+  {
+    "valid": true,
+    "message": {
+      "schemaVersion": 2,
+      "deviceId": "ros-action-test",
+      "timestamp": "2026-11-06T03:00:10.000Z",
+      "eventId": "c1111111-1111-4111-8111-111111111111",
+      "sessionId": "c2222222-2222-4222-8222-222222222222",
+      "journalId": "c3333333-3333-4333-8333-333333333333",
+      "sequence": 1,
+      "configurationId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "commandId": "c4444444-4444-4444-8444-444444444444",
+      "goalId": "c5555555-5555-4555-8555-555555555555",
+      "serverInstanceId": "c6666666-6666-4666-8666-666666666666",
+      "kind": "STOP_OBSERVATION",
+      "reason": "STOP_OBSERVED",
+      "terminalEventId": "c1111111-1111-4111-8111-111111111111",
+      "flightStatus": "HOLD",
+      "speedMmPerSecond": 0,
+      "dwellMs": 1000,
+      "poseFrame": "fleet/map",
+      "firstSampleAt": "2026-11-06T03:00:09.000Z",
+      "lastSampleAt": "2026-11-06T03:00:10.000Z",
+      "clockEpoch": 1,
+      "yawRateMilliRadPerSecond": 0,
+      "samples": [
+        {
+          "sequence": 1,
+          "sourceNs": 1000000000,
+          "receivedAt": "2026-11-06T03:00:09.000Z",
+          "speedMmPerSecond": 0,
+          "yawRateMilliRadPerSecond": 0
+        },
+        {
+          "sequence": 2,
+          "sourceNs": 1200000000,
+          "receivedAt": "2026-11-06T03:00:09.200Z",
+          "speedMmPerSecond": 0,
+          "yawRateMilliRadPerSecond": 0
+        },
+        {
+          "sequence": 3,
+          "sourceNs": 1400000000,
+          "receivedAt": "2026-11-06T03:00:09.400Z",
+          "speedMmPerSecond": 0,
+          "yawRateMilliRadPerSecond": 0
+        },
+        {
+          "sequence": 4,
+          "sourceNs": 1600000000,
+          "receivedAt": "2026-11-06T03:00:09.600Z",
+          "speedMmPerSecond": 0,
+          "yawRateMilliRadPerSecond": 0
+        },
+        {
+          "sequence": 5,
+          "sourceNs": 1800000000,
+          "receivedAt": "2026-11-06T03:00:09.800Z",
+          "speedMmPerSecond": 0,
+          "yawRateMilliRadPerSecond": 0
+        },
+        {
+          "sequence": 6,
+          "sourceNs": 2000000000,
+          "receivedAt": "2026-11-06T03:00:10.000Z",
+          "speedMmPerSecond": 0,
+          "yawRateMilliRadPerSecond": 0
+        }
+      ]
     }
   },
   {
@@ -437,6 +508,171 @@
       "kind": "GOAL_ACCEPTED",
       "reason": "GOAL_ACCEPTED",
       "startedAt": "2026-11-06T03:00:01.000Z"
+    }
+  },
+  {
+    "valid": false,
+    "message": {
+      "schemaVersion": 1,
+      "deviceId": "ros-action-test",
+      "timestamp": "2026-11-06T03:00:10.000Z",
+      "eventId": "c1111111-1111-4111-8111-111111111111",
+      "sessionId": "c2222222-2222-4222-8222-222222222222",
+      "journalId": "c3333333-3333-4333-8333-333333333333",
+      "sequence": 1,
+      "configurationId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "commandId": "c4444444-4444-4444-8444-444444444444",
+      "goalId": "c5555555-5555-4555-8555-555555555555",
+      "serverInstanceId": "c6666666-6666-4666-8666-666666666666",
+      "kind": "STOP_OBSERVATION",
+      "reason": "STOP_OBSERVED",
+      "terminalEventId": "c1111111-1111-4111-8111-111111111111",
+      "flightStatus": "HOLD",
+      "speedMmPerSecond": 0,
+      "dwellMs": 1000,
+      "poseFrame": "fleet/map",
+      "firstSampleAt": "2026-11-06T03:00:09.000Z",
+      "lastSampleAt": "2026-11-06T03:00:10.000Z",
+      "clockEpoch": 1,
+      "yawRateMilliRadPerSecond": 0,
+      "samples": [
+        {
+          "sequence": 1,
+          "sourceNs": 1000000000,
+          "receivedAt": "2026-11-06T03:00:09.000Z",
+          "speedMmPerSecond": 0,
+          "yawRateMilliRadPerSecond": 0
+        },
+        {
+          "sequence": 2,
+          "sourceNs": 1200000000,
+          "receivedAt": "2026-11-06T03:00:09.200Z",
+          "speedMmPerSecond": 0,
+          "yawRateMilliRadPerSecond": 0
+        },
+        {
+          "sequence": 3,
+          "sourceNs": 1400000000,
+          "receivedAt": "2026-11-06T03:00:09.400Z",
+          "speedMmPerSecond": 0,
+          "yawRateMilliRadPerSecond": 0
+        },
+        {
+          "sequence": 4,
+          "sourceNs": 1600000000,
+          "receivedAt": "2026-11-06T03:00:09.600Z",
+          "speedMmPerSecond": 0,
+          "yawRateMilliRadPerSecond": 0
+        },
+        {
+          "sequence": 5,
+          "sourceNs": 1800000000,
+          "receivedAt": "2026-11-06T03:00:09.800Z",
+          "speedMmPerSecond": 0,
+          "yawRateMilliRadPerSecond": 0
+        },
+        {
+          "sequence": 6,
+          "sourceNs": 2000000000,
+          "receivedAt": "2026-11-06T03:00:10.000Z",
+          "speedMmPerSecond": 0,
+          "yawRateMilliRadPerSecond": 0
+        }
+      ]
+    }
+  },
+  {
+    "valid": false,
+    "message": {
+      "schemaVersion": 1,
+      "deviceId": "ros-action-test",
+      "timestamp": "2026-11-06T03:00:10.000Z",
+      "eventId": "c1111111-1111-4111-8111-111111111111",
+      "sessionId": "c2222222-2222-4222-8222-222222222222",
+      "journalId": "c3333333-3333-4333-8333-333333333333",
+      "sequence": 1,
+      "configurationId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "commandId": "c4444444-4444-4444-8444-444444444444",
+      "goalId": "c5555555-5555-4555-8555-555555555555",
+      "serverInstanceId": "c6666666-6666-4666-8666-666666666666",
+      "kind": "STOP_OBSERVATION",
+      "reason": "STOP_OBSERVED",
+      "terminalEventId": "c1111111-1111-4111-8111-111111111111",
+      "flightStatus": "IDLE",
+      "speedMmPerSecond": 0,
+      "dwellMs": 1000,
+      "poseFrame": "fleet/map",
+      "firstSampleAt": "2026-11-06T03:00:09.000Z",
+      "lastSampleAt": "2026-11-06T03:00:10.000Z",
+      "yawRateMilliRadPerSecond": 0
+    }
+  },
+  {
+    "valid": false,
+    "message": {
+      "schemaVersion": 2,
+      "deviceId": "ros-action-test",
+      "timestamp": "2026-11-06T03:00:10.000Z",
+      "eventId": "c1111111-1111-4111-8111-111111111111",
+      "sessionId": "c2222222-2222-4222-8222-222222222222",
+      "journalId": "c3333333-3333-4333-8333-333333333333",
+      "sequence": 1,
+      "configurationId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "commandId": "c4444444-4444-4444-8444-444444444444",
+      "goalId": "c5555555-5555-4555-8555-555555555555",
+      "serverInstanceId": "c6666666-6666-4666-8666-666666666666",
+      "kind": "STOP_OBSERVATION",
+      "reason": "STOP_OBSERVED",
+      "terminalEventId": "c1111111-1111-4111-8111-111111111111",
+      "flightStatus": "IDLE",
+      "speedMmPerSecond": 0,
+      "dwellMs": 1000,
+      "poseFrame": "fleet/map",
+      "firstSampleAt": "2026-11-06T03:00:09.000Z",
+      "lastSampleAt": "2026-11-06T03:00:10.000Z"
+    }
+  },
+  {
+    "valid": false,
+    "message": {
+      "schemaVersion": 2,
+      "deviceId": "ros-action-test",
+      "timestamp": "2026-11-06T03:00:10.000Z",
+      "eventId": "c1111111-1111-4111-8111-111111111111",
+      "sessionId": "c2222222-2222-4222-8222-222222222222",
+      "journalId": "c3333333-3333-4333-8333-333333333333",
+      "sequence": 1,
+      "configurationId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "commandId": "c4444444-4444-4444-8444-444444444444",
+      "goalId": "c5555555-5555-4555-8555-555555555555",
+      "serverInstanceId": "c6666666-6666-4666-8666-666666666666",
+      "kind": "STOP_OBSERVATION",
+      "reason": "STOP_OBSERVED",
+      "terminalEventId": "c1111111-1111-4111-8111-111111111111",
+      "flightStatus": "HOLD",
+      "speedMmPerSecond": 0,
+      "dwellMs": 1000,
+      "poseFrame": "fleet/map",
+      "firstSampleAt": "2026-11-06T03:00:09.000Z",
+      "lastSampleAt": "2026-11-06T03:00:10.000Z",
+      "clockEpoch": 1,
+      "yawRateMilliRadPerSecond": 0,
+      "samples": [
+        {
+          "sequence": 1,
+          "sourceNs": 1000000000,
+          "receivedAt": "2026-11-06T03:00:09.000Z",
+          "speedMmPerSecond": 0,
+          "yawRateMilliRadPerSecond": 0
+        },
+        {
+          "sequence": 2,
+          "sourceNs": 1200000000,
+          "receivedAt": "2026-11-06T03:00:09.200Z",
+          "speedMmPerSecond": 0,
+          "yawRateMilliRadPerSecond": 0
+        }
+      ]
     }
   }
 ]

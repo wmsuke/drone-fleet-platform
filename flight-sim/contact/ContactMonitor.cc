@@ -60,12 +60,16 @@ class ContactMonitor final : public gz::sim::System,
       this->lastPublished = info.simTime;
       this->window.Clear();
     }
+    if (this->lastStep != std::chrono::steady_clock::duration{} &&
+        info.simTime - this->lastStep != std::chrono::milliseconds(1))
+      this->complete = false;
+    this->lastStep = info.simTime;
     for (auto entity : this->collisions)
     {
       const auto *data = ecm.Component<gz::sim::components::ContactSensorData>(entity);
       if (!data)
-        return;
-      if (data->Data().contact_size() && this->window.contact_size() == 0)
+        this->complete = false;
+      else if (data->Data().contact_size() && this->window.contact_size() == 0)
         this->window.add_contact()->CopyFrom(data->Data().contact(0));
     }
     if (info.simTime - this->lastPublished < std::chrono::milliseconds(20))
@@ -74,9 +78,12 @@ class ContactMonitor final : public gz::sim::System,
     auto *stamp = this->window.mutable_header()->mutable_stamp();
     stamp->set_sec(ns / 1000000000);
     stamp->set_nsec(ns % 1000000000);
-    this->publisher.Publish(this->window);
+    // Dropping an incomplete clear window exposes the gap to the consumer.
+    if (this->complete || this->window.contact_size())
+      this->publisher.Publish(this->window);
     this->window.Clear();
     this->lastPublished = info.simTime;
+    this->complete = true;
   }
 
   private: gz::sim::Entity model{gz::sim::kNullEntity};
@@ -85,6 +92,8 @@ class ContactMonitor final : public gz::sim::System,
   private: gz::transport::Node::Publisher publisher;
   private: gz::msgs::Contacts window;
   private: std::chrono::steady_clock::duration lastPublished{};
+  private: std::chrono::steady_clock::duration lastStep{};
+  private: bool complete{true};
 };
 }
 GZ_ADD_PLUGIN(fleet::ContactMonitor, gz::sim::System,

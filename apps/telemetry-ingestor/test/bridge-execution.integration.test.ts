@@ -83,15 +83,33 @@ describe.skipIf(!enabled)(
         await database!.db.delete(devices).where(eq(devices.deviceId, id));
       await database!.client.end();
     });
-    async function fixture() {
+    async function fixture(simulation = false) {
       const db = database!.db,
         repo = createBridgeRepository(db),
         at = new Date(),
         source = new Date(at.getTime() - 1000);
       const id = `action-db-${randomUUID().slice(0, 8)}`;
       ids.push(id);
+      const raw = report(bridgeDigest, id);
+      if (simulation) {
+        const definition = {
+          ...raw.configuration.profile.definition,
+          profileId: "gazebo-x3-return-home",
+          version: "1.2.0",
+          model: "gazebo_x3",
+          mode: "SIM_VELOCITY_CONTROL",
+          homeDefinition: "SIM_HOVER_REGISTERED_POSE",
+        };
+        raw.configuration.profile = {
+          definition,
+          digest: bridgeDigest(definition),
+        };
+        raw.configuration.adapter.id = "gazebo-x3";
+        raw.configuration.adapter.version = "1.0.0";
+        raw.configurationId = bridgeDigest(raw.configuration);
+      }
       const config = bridgeConfigurationEventSchema.parse({
-        ...report(bridgeDigest, id),
+        ...raw,
         eventId: randomUUID(),
         journalId: randomUUID(),
         timestamp: source.toISOString(),
@@ -158,7 +176,7 @@ describe.skipIf(!enabled)(
         url: `/devices/${id}/commands`,
         payload: { type: "RETURN_HOME" },
       });
-      expect(created.statusCode).toBe(202);
+      expect(created.statusCode, created.body).toBe(202);
       const commandId = created.json().commandId;
       commandIds.push(commandId);
       const goalId = randomUUID();
@@ -212,6 +230,55 @@ describe.skipIf(!enabled)(
         evidence,
       };
     }
+    it.each(["continuous", "gap", "speed"])(
+      "evaluates a %s simulated stop window",
+      async (window) => {
+        const f = await fixture(true);
+        const terminal = f.event({
+          kind: "EXECUTION",
+          status: "SUCCEEDED",
+          reason: "HOME_REACHED",
+          startedAt: f.time(1).toISOString(),
+          result: f.evidence,
+        });
+        await f.repo.save(terminal, f.time(5));
+        expect(
+          (await f.repo.executionState(f.commandId))!.target.terminalEventId,
+        ).toBe(terminal.eventId);
+        const samples = Array.from({ length: 11 }, (_, index) => ({
+          sequence: index + 1,
+          sourceNs: 1_000_000_000 + index * 100_000_000,
+          receivedAt: f.time(5.1 + index / 10).toISOString(),
+          speedMmPerSecond: 0,
+          yawRateMilliRadPerSecond: 0,
+        }));
+        const stop = {
+          kind: "STOP_OBSERVATION",
+          schemaVersion: 2,
+          reason: "STOP_OBSERVED",
+          timestamp: f.time(6.2).toISOString(),
+          terminalEventId: terminal.eventId,
+          flightStatus: "HOLD",
+          speedMmPerSecond: 0,
+          yawRateMilliRadPerSecond: 0,
+          clockEpoch: 1,
+          dwellMs: 1000,
+          poseFrame: f.evidence.poseFrame,
+          firstSampleAt: samples[0]!.receivedAt,
+          lastSampleAt: samples[10]!.receivedAt,
+        };
+        if (window === "gap") samples.splice(3, 3);
+        if (window === "speed") samples[5]!.speedMmPerSecond = 51;
+        const event = f.event({ ...stop, samples });
+        await f.repo.save(event, f.time(6.2));
+        const state = (await f.repo.executionState(f.commandId))!;
+        expect(state.target.stopConfirmed).toBe(window === "continuous");
+        expect(
+          state.events.find((entry) => entry.message.eventId === event.eventId)
+            ?.disposition,
+        ).toBe(window === "continuous" ? "APPLIED" : "CONFLICT");
+      },
+    );
     it("serves dashboard contracts, rejects unsupported operations and records reasoned cancellation", async () => {
       const f = await fixture();
       const configuration = await f.app.inject({

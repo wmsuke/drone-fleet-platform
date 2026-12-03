@@ -30,6 +30,38 @@ const hashBytes = (cdr: string) => {
 };
 const terminal = ["SUCCEEDED", "FAILED", "REJECTED", "CANCELLED"];
 
+function validHoldWindow(
+  message: Extract<BridgeActionEvent, { schemaVersion: 2 }>,
+) {
+  const { samples } = message;
+  const first = samples[0];
+  const last = samples.at(-1);
+  return (
+    first?.receivedAt === message.firstSampleAt &&
+    last?.receivedAt === message.lastSampleAt &&
+    last.sourceNs - first.sourceNs >= message.dwellMs * 1_000_000 &&
+    message.speedMmPerSecond ===
+      Math.max(...samples.map((sample) => sample.speedMmPerSecond)) &&
+    message.yawRateMilliRadPerSecond ===
+      Math.max(...samples.map((sample) => sample.yawRateMilliRadPerSecond)) &&
+    message.yawRateMilliRadPerSecond <= 50 &&
+    samples.every((sample, index) => {
+      const previous = samples[index - 1];
+      if (!previous) return true;
+      const sourceGap = sample.sourceNs - previous.sourceNs;
+      const receiveGap =
+        Date.parse(sample.receivedAt) - Date.parse(previous.receivedAt);
+      return (
+        sample.sequence === previous.sequence + 1 &&
+        sourceGap > 0 &&
+        sourceGap <= 200_000_000 &&
+        receiveGap >= 0 &&
+        receiveGap <= 200
+      );
+    })
+  );
+}
+
 // API受付時の不変report/configを使い、実ROS startedAtが得られたときだけ作る。
 export async function bindExecution(
   tx: Transaction,
@@ -275,9 +307,7 @@ export function createBridgeExecutionRepository(db: Database) {
                 (configuration.snapshot.profile.definition.model === "gazebo_x3"
                   ? "HOLD"
                   : "IDLE") ||
-              (message.flightStatus === "HOLD" &&
-                (message.yawRateMilliRadPerSecond === undefined ||
-                  message.yawRateMilliRadPerSecond > 50)) ||
+              (message.flightStatus === "HOLD" && !validHoldWindow(message)) ||
               message.speedMmPerSecond > 50 ||
               message.dwellMs < 1000 ||
               end - begin < 1000 ||

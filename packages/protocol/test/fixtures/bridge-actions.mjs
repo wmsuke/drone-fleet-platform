@@ -29,6 +29,32 @@ const result = {
   speedMmPerSecond: 0,
   stableDurationMs: 1000,
 };
+const idle = {
+  kind: "STOP_OBSERVATION",
+  reason: "STOP_OBSERVED",
+  terminalEventId: base.eventId,
+  flightStatus: "IDLE",
+  speedMmPerSecond: 0,
+  dwellMs: 1000,
+  poseFrame: "fleet/map",
+  firstSampleAt: "2026-11-06T03:00:09.000Z",
+  lastSampleAt: base.timestamp,
+};
+const hold = {
+  ...idle,
+  flightStatus: "HOLD",
+  clockEpoch: 1,
+  yawRateMilliRadPerSecond: 0,
+  samples: Array.from({ length: 6 }, (_, index) => ({
+    sequence: index + 1,
+    sourceNs: 1_000_000_000 + index * 200_000_000,
+    receivedAt: new Date(
+      Date.parse(idle.firstSampleAt) + index * 200,
+    ).toISOString(),
+    speedMmPerSecond: 0,
+    yawRateMilliRadPerSecond: 0,
+  })),
+};
 export const actionFixtures = [
   ...[
     { kind: "GOAL_ACCEPTED", reason: "GOAL_ACCEPTED" },
@@ -69,17 +95,8 @@ export const actionFixtures = [
       status: "UNCERTAIN",
       rawResult: { hash: result.hash, bytes: 4, cdr: result.cdr },
     },
-    {
-      kind: "STOP_OBSERVATION",
-      reason: "STOP_OBSERVED",
-      terminalEventId: base.eventId,
-      flightStatus: "IDLE",
-      speedMmPerSecond: 0,
-      dwellMs: 1000,
-      poseFrame: "fleet/map",
-      firstSampleAt: startedAt,
-      lastSampleAt: base.timestamp,
-    },
+    idle,
+    { ...hold, schemaVersion: 2 },
   ].map((fields) => ({ valid: true, message: { ...base, ...fields } })),
   ...[
     {
@@ -105,5 +122,9 @@ export const actionFixtures = [
       result: { ...result, rosStatus: 0 },
     },
     { kind: "GOAL_ACCEPTED", reason: "GOAL_ACCEPTED", startedAt },
+    hold,
+    { ...idle, yawRateMilliRadPerSecond: 0 },
+    { ...idle, schemaVersion: 2 },
+    { ...hold, schemaVersion: 2, samples: hold.samples.slice(0, 2) },
   ].map((fields) => ({ valid: false, message: { ...base, ...fields } })),
 ];
