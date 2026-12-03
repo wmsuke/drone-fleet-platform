@@ -87,6 +87,15 @@ export const capabilityProfileSchema = z.discriminatedUnion("version", [
       resultCacheMs: z.number().int().min(100).max(900000),
     })
     .strict(),
+  capabilityProfileBaseSchema
+    .extend({
+      version: z.literal("1.2.0"),
+      model: z.literal("gazebo_x3"),
+      mode: z.literal("SIM_VELOCITY_CONTROL"),
+      homeDefinition: z.literal("SIM_HOVER_REGISTERED_POSE"),
+      resultCacheMs: z.literal(900000),
+    })
+    .strict(),
 ]);
 const policy = z.discriminatedUnion("status", [
   z
@@ -109,7 +118,12 @@ export const adapterConfigurationSchema = z
     adapterConfigurationId: digest,
     homeId: id,
     profile: z.object({ digest, definition: capabilityProfileSchema }).strict(),
-    adapter: component,
+    adapter: z.discriminatedUnion("status", [
+      component.options[0].extend({
+        version: z.enum(["0.2.0", "0.3.0", "0.4.0", "0.5.0", "1.0.0"]),
+      }),
+      unknown,
+    ]),
     runtime: z.discriminatedUnion("status", [
       z
         .object({
@@ -300,8 +314,9 @@ export const bridgeActionEventSchema = z.union([
       kind: z.literal("STOP_OBSERVATION"),
       reason: z.literal("STOP_OBSERVED"),
       terminalEventId: uuid,
-      flightStatus: z.literal("IDLE"),
+      flightStatus: z.enum(["IDLE", "HOLD"]),
       speedMmPerSecond: metric,
+      yawRateMilliRadPerSecond: metric.optional(),
       dwellMs: metric,
       poseFrame: z.string().max(192),
       firstSampleAt: messageBaseSchema.shape.timestamp,

@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.16)
+project(fleet_contact_monitor LANGUAGES CXX)
+find_package(gz_sim_vendor REQUIRED)
+find_package(gz-sim8 REQUIRED)
+add_library(fleet_contact_monitor SHARED ContactMonitor.cc)
+target_compile_features(fleet_contact_monitor PRIVATE cxx_std_17)
+target_link_libraries(fleet_contact_monitor PRIVATE gz-sim8::gz-sim8)

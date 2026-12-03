@@ -8,6 +8,7 @@ on:
       - "scripts/test-flight-sim.sh"
       - "scripts/test-flight-observations.sh"
       - "scripts/verify-flight-observations.mjs"
+      - "scripts/verify-flight-actions.mjs"
       - "compose.flight-observations.yaml"
       - ".github/workflows/flight-sim.yml"
   push:
@@ -18,6 +19,7 @@ on:
       - "scripts/test-flight-sim.sh"
       - "scripts/test-flight-observations.sh"
       - "scripts/verify-flight-observations.mjs"
+      - "scripts/verify-flight-actions.mjs"
       - "compose.flight-observations.yaml"
       - ".github/workflows/flight-sim.yml"
 

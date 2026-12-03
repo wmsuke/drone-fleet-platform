@@ -271,6 +271,13 @@ export function createBridgeExecutionRepository(db: Database) {
               !["SUCCEEDED", "FAILED", "CANCELLED"].includes(
                 command.executionStatus,
               ) ||
+              message.flightStatus !==
+                (configuration.snapshot.profile.definition.model === "gazebo_x3"
+                  ? "HOLD"
+                  : "IDLE") ||
+              (message.flightStatus === "HOLD" &&
+                (message.yawRateMilliRadPerSecond === undefined ||
+                  message.yawRateMilliRadPerSecond > 50)) ||
               message.speedMmPerSecond > 50 ||
               message.dwellMs < 1000 ||
               end - begin < 1000 ||

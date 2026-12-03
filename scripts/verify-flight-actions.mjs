@@ -1,0 +1,128 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { performance } from "node:perf_hooks";
+import process from "node:process";
+import { setTimeout } from "node:timers/promises";
+/* global fetch, AbortSignal */
+
+const origin = `http://127.0.0.1:${process.argv[2]}`;
+const device = "/devices/gazebo-x3";
+async function request(path, body, headers = {}) {
+  const response = await fetch(origin + path, {
+    signal: AbortSignal.timeout(3000),
+    ...(body && {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...headers },
+      body: JSON.stringify(body),
+    }),
+  });
+  return { status: response.status, body: await response.json() };
+}
+
+async function until(label, predicate, timeout = 45_000) {
+  const deadline = performance.now() + timeout;
+  while (performance.now() < deadline) {
+    const result = await predicate();
+    if (result) return result;
+    await setTimeout(150);
+  }
+  throw Error(label + " timeout");
+}
+
+const ready = () =>
+  until(
+    "Gazebo capability and fresh observations",
+    async () => {
+      const r = await request(device + "/bridge-configuration");
+      return r.status === 200 && r.body.ready && r.body.fresh && r.body;
+    },
+    65_000,
+  );
+
+const configuration = await ready();
+process.stderr.write(JSON.stringify({ configuration }) + "\n");
+assert.deepEqual(configuration.supportedOperations, ["RETURN_HOME"]);
+const refusal = await request(device + "/commands", { type: "REBOOT" });
+assert.equal(refusal.status, 409, JSON.stringify(refusal));
+assert.equal(refusal.body.error, "ROS_CAPABILITY_UNSUPPORTED");
+
+async function start() {
+  let response;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await ready();
+    response = await request(device + "/commands", { type: "RETURN_HOME" });
+    if (
+      response.status !== 409 ||
+      response.body.error !== "ROS_HEALTH_UNAVAILABLE"
+    )
+      break;
+  }
+  assert.equal(response.status, 202, JSON.stringify(response));
+  return response.body.commandId;
+}
+async function execution(id) {
+  const response = await request(`/commands/${id}/bridge-execution`);
+  assert.equal(response.status, 200, JSON.stringify(response));
+  return response.body;
+}
+async function stopped(id, state) {
+  return until(
+    state + " and HOLD observed",
+    async () => {
+      const result = await execution(id);
+      if (
+        ["UNCERTAIN", "FAILED", "REJECTED"].includes(
+          result.command.executionStatus,
+        )
+      ) {
+        throw Error(JSON.stringify(result));
+      }
+      return (
+        result.command.executionStatus === state &&
+        result.target.stopConfirmed &&
+        result
+      );
+    },
+    65_000,
+  );
+}
+
+const cancelledId = await start();
+await until(
+  "first goal running",
+  async () =>
+    (await execution(cancelledId)).command.executionStatus === "RUNNING",
+);
+const cancel = await request(
+  `${device}/commands/${cancelledId}/cancel`,
+  { reason: "OPERATOR_REQUEST" },
+  { "Idempotency-Key": randomUUID() },
+);
+assert.equal(cancel.status, 202, JSON.stringify(cancel));
+const cancelled = await stopped(cancelledId, "CANCELLED");
+const returnedId = await start();
+const returned = await stopped(returnedId, "SUCCEEDED");
+assert.notEqual(cancelled.target.goalId, returned.target.goalId);
+for (const result of [cancelled, returned]) {
+  const stop = result.events.find(
+    (entry) => entry.message.kind === "STOP_OBSERVATION",
+  );
+  assert.equal(stop?.disposition, "APPLIED");
+  assert.equal(stop.message.flightStatus, "HOLD");
+  assert(stop.message.yawRateMilliRadPerSecond <= 50);
+  assert.equal(stop.message.goalId, result.target.goalId);
+}
+const history = await request(device + "/observations?limit=100");
+assert.equal(history.status, 200);
+assert(
+  history.body.some(
+    ({ message }) =>
+      message.payload.flightStatus === "HOLD" &&
+      message.payload.diagnostics.some(
+        (diagnostic) => diagnostic.name === "gazebo_x3",
+      ),
+  ),
+);
+process.stdout.write(
+  JSON.stringify({ cancelled, returned, refusal }, null, 2) + "\n",
+);

@@ -2,7 +2,9 @@
 
 import math
 import unittest
+from action_adapter import world_to_body
 
+from geometry_msgs.msg import Quaternion
 from nav_msgs.msg import Odometry
 from observations import fleet_namespace, normalize_battery, normalize_odometry
 from sensor_msgs.msg import BatteryState
@@ -64,6 +66,15 @@ class ObservationTests(unittest.TestCase):
                 message.pose.pose.orientation.z = 0.0
                 message.pose.pose.orientation.w = value
                 self.assertIsNone(normalize_odometry(message, fleet_namespace("gazebo-x3")))
+
+
+class FlightFrameTests(unittest.TestCase):
+    def test_world_vector_is_rotated_into_body_axes(self):
+        q = Quaternion(z=math.sqrt(0.5), w=math.sqrt(0.5))
+        x, y, z = world_to_body((1.0, 0.0, 0.25), q)
+        self.assertAlmostEqual(x, 0.0)
+        self.assertAlmostEqual(y, -1.0)
+        self.assertAlmostEqual(z, 0.25)
 
 
 class BatteryTests(unittest.TestCase):

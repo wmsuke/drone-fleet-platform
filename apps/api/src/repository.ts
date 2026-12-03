@@ -118,13 +118,14 @@ export function createDeviceRepository(database: Database): DeviceRepository {
         ...(rosMap.has(row.deviceId)
           ? {
               battery: rosMap.get(row.deviceId)!.battery,
-              flightStatus:
-                rosMap.get(row.deviceId)!.flightStatus === "UNKNOWN"
-                  ? null
-                  : (rosMap.get(row.deviceId)!.flightStatus as
-                      | "IDLE"
-                      | "FLYING"
-                      | "RETURNING_HOME"),
+              flightStatus: ["UNKNOWN", "HOLD"].includes(
+                rosMap.get(row.deviceId)!.flightStatus,
+              )
+                ? null
+                : (rosMap.get(row.deviceId)!.flightStatus as
+                    | "IDLE"
+                    | "FLYING"
+                    | "RETURNING_HOME"),
             }
           : {}),
         lastReceivedAt: row.lastReceivedAt?.toISOString() ?? null,

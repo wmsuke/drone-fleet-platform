@@ -151,7 +151,7 @@
         },
         "flightStatus": {
           "type": "string",
-          "enum": ["IDLE", "FLYING", "RETURNING_HOME", "UNKNOWN"]
+          "enum": ["IDLE", "FLYING", "RETURNING_HOME", "HOLD", "UNKNOWN"]
         },
         "diagnostics": {
           "maxItems": 32,

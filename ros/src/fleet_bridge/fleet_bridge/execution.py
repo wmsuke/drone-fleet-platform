@@ -270,12 +270,15 @@ class Execution:
         if time.time() - instant(terminal["timestamp"]) > 5:
             return
         sample = self.ros.observations.execution_sample()
+        profile = value["configuration"]["profile"]["definition"]
+        stop_mode = "HOLD" if profile["model"] == "gazebo_x3" else "IDLE"
         valid = (runtime and runtime.server_instance_id
                  == value["configuration"]["serverInstanceId"]
                  and runtime.configuration_id == value["configuration"]["adapterConfigurationId"]
                  and not runtime.has_active_goal and runtime.has_last_terminal_goal
                  and goal_id(runtime.last_terminal_goal_id) == value["goalId"]
-                 and runtime.flight_status == "IDLE" and sample and sample["flightStatus"] == "IDLE"
+                 and runtime.flight_status == stop_mode and sample
+                 and sample["flightStatus"] == stop_mode
                  and sample["position"]["kind"] == "LOCAL"
                  and sample["position"].get("velocity") is not None)
         if not valid:
@@ -284,6 +287,10 @@ class Execution:
         linear = sample["position"]["velocity"]["linear"]
         speed = math.sqrt(sum(linear[a]**2 for a in ("x", "y", "z")))
         sampled = sample["positionReceivedAt"]
+        angular = sample["position"]["velocity"]["angular"]
+        if (stop_mode == "HOLD" and abs(angular["z"]) > 0.05):
+            self.stop_since.pop(command_id, None)
+            return
         if speed > 0.05 or instant(sampled) < instant(terminal["timestamp"]):
             self.stop_since.pop(command_id, None)
             return
@@ -291,7 +298,9 @@ class Execution:
         if time.monotonic() - since >= 1 and instant(sampled) - instant(first) >= 1:
             self.commands.event(command_id, "STOP_OBSERVATION", {
                 "reason": "STOP_OBSERVED", "terminalEventId": terminal["eventId"],
-                "flightStatus": "IDLE", "speedMmPerSecond": math.ceil(speed * 1000),
+                "flightStatus": stop_mode, "speedMmPerSecond": math.ceil(speed * 1000),
+                **({"yawRateMilliRadPerSecond": math.ceil(abs(angular["z"]) * 1000)}
+                   if stop_mode == "HOLD" else {}),
                 "dwellMs": math.floor((instant(sampled) - instant(first)) * 1000),
                 "poseFrame": sample["position"]["frameId"],
                 "firstSampleAt": first, "lastSampleAt": sampled})

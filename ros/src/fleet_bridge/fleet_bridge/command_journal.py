@@ -114,9 +114,15 @@ class CommandJournal:
         for name in ("bridge", "adapter", "runtime", "operatingPolicy", "safetyConfig"):
             if configuration[name]["status"] != "KNOWN":
                 raise JournalError("CAPABILITY_UNKNOWN")
+        profile = configuration["profile"]["definition"]
+        adapter = configuration["adapter"]
+        compatible_adapter = (
+            (profile["version"] == "1.1.0" and adapter["version"] in ("0.3.0", "0.4.0"))
+            or (profile["version"] == "1.2.0" and adapter["id"] == "gazebo-x3"
+                and adapter["version"] == "1.0.0")
+        )
         if (configuration["bridge"]["version"] not in ("0.3.0", "0.4.0", "0.5.0")
-                or configuration["adapter"]["version"] not in ("0.3.0", "0.4.0")
-                or configuration["profile"]["definition"]["version"] != "1.1.0"):
+                or not compatible_adapter):
             raise JournalError("CAPABILITY_UPGRADE_REQUIRED")
         expected = {"command": "RETURN_HOME",
                     "actionType": "fleet_bridge_interfaces/action/ReturnHome",

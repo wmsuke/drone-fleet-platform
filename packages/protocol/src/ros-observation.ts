@@ -80,7 +80,13 @@ export const rosObservationPayloadSchema = z
           .strict(),
       ])
       .nullable(),
-    flightStatus: z.enum(["IDLE", "FLYING", "RETURNING_HOME", "UNKNOWN"]),
+    flightStatus: z.enum([
+      "IDLE",
+      "FLYING",
+      "RETURNING_HOME",
+      "HOLD",
+      "UNKNOWN",
+    ]),
     diagnostics: z
       .array(
         z

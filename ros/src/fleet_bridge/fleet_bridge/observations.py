@@ -135,7 +135,7 @@ class Observations:
             elif topic == "runtime_state":
                 valid = (message.device_id == self.config.device_id
                          and message.header.frame_id == self.config.namespace[1:] + "/map"
-                         and message.flight_status in ("IDLE", "FLYING", "RETURNING_HOME"))
+                         and message.flight_status in ("IDLE", "FLYING", "RETURNING_HOME", "HOLD"))
                 save("flightStatus", message.flight_status if valid else "UNKNOWN",
                      "VALID" if valid else "INVALID")
             self.revision += 1

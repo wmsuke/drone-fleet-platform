@@ -23,3 +23,9 @@ for name, value in {
 }.items():
     ET.SubElement(battery, name).text = value
 tree.write(root / "battery.sdf", encoding="unicode")
+
+ET.SubElement(model, "plugin", {
+    "filename": "/opt/flight-contact/build/libfleet_contact_monitor.so",
+    "name": "fleet::ContactMonitor",
+})
+tree.write(root / "action.sdf", encoding="unicode")

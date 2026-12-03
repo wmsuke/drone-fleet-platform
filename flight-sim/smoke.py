@@ -19,21 +19,33 @@ from sensor_msgs.msg import BatteryState
 import rclpy
 from rclpy.qos import qos_profile_sensor_data
 from rosgraph_msgs.msg import Clock
+from ros_gz_interfaces.msg import Contacts
 
 
 root = Path('/tmp/flight-probe')
 parser = argparse.ArgumentParser()
 parser.add_argument('--expect-ready-timeout', action='store_true')
 parser.add_argument('--fleet-device')
+parser.add_argument('--serve', action='store_true')
 parser.add_argument('--with-battery', action='store_true')
 args = parser.parse_args()
+if args.serve and not args.with_battery:
+    parser.error('--serve requires --with-battery')
 if args.with_battery and not args.fleet_device:
     parser.error('--with-battery requires --fleet-device')
-world = root / ('battery.sdf' if args.with_battery else 'probe.sdf')
+world = root / ('action.sdf' if args.serve else 'battery.sdf' if args.with_battery else 'probe.sdf')
+latest_contact = None
+contact_at = 0.0
+contact_topic = '/fleet_x3_contacts'
 battery_topic = '/model/x3/battery/fleet_battery/state'
 battery_samples = []
 fleet_frame = fleet_namespace(args.fleet_device) if args.fleet_device else None
 fleet_output = None
+flight_state = None
+flight_adapter = None
+executor = None
+latest_odometry = None
+latest_battery = None
 output = Path('/tmp/flight-results')
 output.mkdir()
 run_id = str(uuid.uuid4())
@@ -66,10 +78,25 @@ def launch(name, args):
 
 
 def odometry(message):
+    global latest_odometry
+    latest_odometry = message
     if fleet_output is not None:
         observation = normalize_odometry(message, fleet_frame)
         if observation is not None:
             fleet_output.publish(observation)
+            if flight_state is not None:
+                with flight_state.lock:
+                    state = flight_state
+                    stamp = stamp_ns(observation.header.stamp)
+                    if state.odometry and stamp <= stamp_ns(state.odometry.header.stamp):
+                        if stamp < stamp_ns(state.odometry.header.stamp):
+                            state.armed = False
+                        return
+                    state.odometry = observation
+                    p, v = observation.pose.pose.position, observation.twist.twist.linear
+                    state.vehicle.position = [p.x, p.y, p.z]
+                    state.vehicle.velocity = [v.x, v.y, v.z]
+                    state.last_sample = time.monotonic()
     p, v = message.pose.pose.position, message.twist.twist.linear
     samples.append({'receivedMonotonic': time.monotonic(),
                     'stamp': message.header.stamp.sec + message.header.stamp.nanosec / 1e9,
@@ -104,6 +131,8 @@ try:
         'ros2', 'run', 'ros_gz_bridge', 'parameter_bridge',
         '/model/x3/odometry@nav_msgs/msg/Odometry[gz.msgs.Odometry',
         '/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock',
+        *([contact_topic + '@ros_gz_interfaces/msg/Contacts[gz.msgs.Contacts']
+          if args.serve else []),
         *([battery_topic + '@sensor_msgs/msg/BatteryState[gz.msgs.BatteryState']
           if args.with_battery else []),
         '/X3/gazebo/command/twist@geometry_msgs/msg/Twist]gz.msgs.Twist',
@@ -117,19 +146,54 @@ try:
         battery_output = fleet_publisher(node, fleet_frame, "battery", BatteryState)
 
         def battery(message):
+            global latest_battery
             observation = normalize_battery(message, fleet_frame)
             if observation is not None:
                 battery_output.publish(observation)
                 if observation.present:
-                    battery_samples.append(observation.percentage)
+                    latest_battery = observation
+                    if flight_state is None:
+                        battery_samples.append(observation.percentage)
+                if flight_state is not None:
+                    with flight_state.lock:
+                        stamp = stamp_ns(observation.header.stamp)
+                        if stamp > flight_state.battery_stamp:
+                            flight_state.battery_stamp = stamp
+                            flight_state.battery_percentage = observation.percentage
+                            flight_state.battery_at = time.monotonic()
 
         node.create_subscription(BatteryState, battery_topic, battery, qos_profile_sensor_data)
 
     odom_topic = '/missing/odometry' if args.expect_ready_timeout else '/model/x3/odometry'
     node.create_subscription(Odometry, odom_topic, odometry,
                              qos_profile_sensor_data)
-    node.create_subscription(Clock, '/clock', lambda m: clocks.append(
-        m.clock.sec + m.clock.nanosec / 1e9), qos_profile_sensor_data)
+    if args.serve:
+        def observe_contact(message):
+            global latest_contact, contact_at
+            if (latest_contact is not None and
+                    stamp_ns(message.header.stamp) <= stamp_ns(latest_contact.header.stamp)):
+                return
+            latest_contact, contact_at = message, time.monotonic()
+            if flight_state is not None:
+                with flight_state.lock:
+                    flight_state.contact_at = contact_at
+                    if message.contacts:
+                        flight_state.contact_detected = True
+        from action_adapter import stamp_ns
+        node.create_subscription(Contacts, contact_topic, observe_contact, 10)
+
+    def on_clock(message):
+        clock = message.clock.sec + message.clock.nanosec / 1e9
+        if flight_state is None:
+            clocks.append(clock)
+        else:
+            with flight_state.lock:
+                if clock < flight_state.clock:
+                    flight_state.armed = False
+                if clock > flight_state.clock:
+                    flight_state.clock = clock
+                    flight_state.clock_at = time.monotonic()
+    node.create_subscription(Clock, '/clock', on_clock, qos_profile_sensor_data)
     publisher = node.create_publisher(Twist, '/X3/gazebo/command/twist', 10)
     deadline = time.monotonic() + (8 if args.expect_ready_timeout else 30)
     while (not samples or len(clocks) < 2 or clocks[-1] <= clocks[0]
@@ -157,6 +221,39 @@ try:
     result.update(status='PASSED', before=before, after=after, riseM=rise,
                   odometrySamples=len(samples), clockSamples=len(clocks),
                   simTimeRange=[clocks[0], clocks[-1]])
+    if args.serve:
+        from action_adapter import FlightAdapter, FlightState, identity, stamp_ns
+        from rclpy.executors import MultiThreadedExecutor
+
+        home = before["position"]
+        assert 0.5 <= home[2] <= 3.0
+        assert after["position"][2] - home[2] >= 0.5
+        state = FlightState(args.fleet_device, home, result["worldSha256"])
+        manifest = identity(state, result["packagesSha256"], result["worldSha256"])
+        assert latest_contact is not None and not latest_contact.contacts
+        state.contact_at = contact_at
+        state.clock, state.clock_at = clocks[-1], time.monotonic()
+        state.odometry = normalize_odometry(latest_odometry, fleet_frame)
+        state.vehicle.position = after["position"]
+        state.last_sample = time.monotonic()
+        state.battery_percentage = latest_battery.percentage
+        state.battery_stamp = stamp_ns(latest_battery.header.stamp)
+        state.battery_at = time.monotonic()
+        flight_state = state
+        flight_adapter = FlightAdapter(state, publisher, manifest)
+        executor = MultiThreadedExecutor(num_threads=4)
+        executor.add_node(node)
+        executor.add_node(flight_adapter)
+        print(json.dumps({"event": "FLIGHT_ADAPTER_STARTED", "home": home,
+                          "serverInstanceId": state.server_id}), flush=True)
+        stop_file = output / "stop"
+        serve_until = time.monotonic() + 180
+        while not stop_file.exists() and time.monotonic() < serve_until:
+            if any(process.poll() is not None for process in processes):
+                raise RuntimeError("flight process exited")
+            executor.spin_once(timeout_sec=0.05)
+        if not stop_file.exists():
+            raise TimeoutError("FLIGHT_ADAPTER_DEADLINE")
 except TimeoutError as error:
     result['reason'] = str(error)
     if (args.expect_ready_timeout and str(error) == 'READY_TIMEOUT'
@@ -169,6 +266,10 @@ except Exception as error:
     result['reason'] = str(error)
     raise
 finally:
+    if flight_adapter is not None:
+        flight_state.stopping = True
+        executor.shutdown(timeout_sec=5)
+        flight_adapter.destroy_node()
     exits = []
     for process in reversed(processes):
         if process.poll() is None:
