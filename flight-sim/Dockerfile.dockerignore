@@ -5,3 +5,4 @@
 !flight-sim/packages.amd64.tsv
 !flight-sim/observations.py
 !flight-sim/test_observations.py
+!flight-sim/battery-world.py

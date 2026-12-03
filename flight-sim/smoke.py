@@ -13,7 +13,9 @@ from pathlib import Path
 
 from geometry_msgs.msg import Twist
 from nav_msgs.msg import Odometry
-from observations import fleet_namespace, normalize_odometry, publisher as fleet_publisher
+from observations import fleet_namespace, normalize_battery, normalize_odometry
+from observations import publisher as fleet_publisher
+from sensor_msgs.msg import BatteryState
 import rclpy
 from rclpy.qos import qos_profile_sensor_data
 from rosgraph_msgs.msg import Clock
@@ -23,7 +25,13 @@ root = Path('/tmp/flight-probe')
 parser = argparse.ArgumentParser()
 parser.add_argument('--expect-ready-timeout', action='store_true')
 parser.add_argument('--fleet-device')
+parser.add_argument('--with-battery', action='store_true')
 args = parser.parse_args()
+if args.with_battery and not args.fleet_device:
+    parser.error('--with-battery requires --fleet-device')
+world = root / ('battery.sdf' if args.with_battery else 'probe.sdf')
+battery_topic = '/model/x3/battery/fleet_battery/state'
+battery_samples = []
 fleet_frame = fleet_namespace(args.fleet_device) if args.fleet_device else None
 fleet_output = None
 output = Path('/tmp/flight-results')
@@ -39,10 +47,10 @@ logs = []
 samples = []
 clocks = []
 result = {
-    'status': 'FAILED', 'worldInstanceId': run_id, 'clockEpoch': 0,
+    'status': 'FAILED', 'batteryEnabled': args.with_battery, 'worldInstanceId': run_id, 'clockEpoch': 0,
     'scenario': 'missing-odometry' if args.expect_ready_timeout else 'ascent-hover',
     'packagesSha256': hashlib.sha256(Path('/opt/flight/packages.tsv').read_bytes()).hexdigest(),
-    'worldSha256': hashlib.sha256((root / 'probe.sdf').read_bytes()).hexdigest(),
+    'worldSha256': hashlib.sha256(world.read_bytes()).hexdigest(),
     'seed': 42, 'world': 'multicopter', 'spawnPositionM': [0, 0, 1],
     'nominalHomeM': [0, 0, 1], 'physicsStepS': 0.001,
 }
@@ -91,17 +99,31 @@ def spin_sim(seconds, command):
 
 
 try:
-    launch('gazebo', ['gz', 'sim', '-s', '-r', '-v', '3', '--seed', '42', str(root / 'probe.sdf')])
+    launch('gazebo', ['gz', 'sim', '-s', '-r', '-v', '3', '--seed', '42', str(world)])
     launch('bridge', [
         'ros2', 'run', 'ros_gz_bridge', 'parameter_bridge',
         '/model/x3/odometry@nav_msgs/msg/Odometry[gz.msgs.Odometry',
         '/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock',
+        *([battery_topic + '@sensor_msgs/msg/BatteryState[gz.msgs.BatteryState']
+          if args.with_battery else []),
         '/X3/gazebo/command/twist@geometry_msgs/msg/Twist]gz.msgs.Twist',
     ])
     rclpy.init()
     node = rclpy.create_node('flight_sim_smoke')
     if fleet_frame is not None:
         fleet_output = fleet_publisher(node, fleet_frame)
+
+    if args.with_battery:
+        battery_output = fleet_publisher(node, fleet_frame, "battery", BatteryState)
+
+        def battery(message):
+            observation = normalize_battery(message, fleet_frame)
+            if observation is not None:
+                battery_output.publish(observation)
+                if observation.present:
+                    battery_samples.append(observation.percentage)
+
+        node.create_subscription(BatteryState, battery_topic, battery, qos_profile_sensor_data)
 
     odom_topic = '/missing/odometry' if args.expect_ready_timeout else '/model/x3/odometry'
     node.create_subscription(Odometry, odom_topic, odometry,
@@ -129,6 +151,9 @@ try:
     assert after['speed'] < 0.15, ('no settled hover', after)
     assert after['stamp'] > before['stamp'] > 0
     assert clocks[-1] > clocks[0]
+    if args.with_battery:
+        assert battery_samples and max(battery_samples) > min(battery_samples)
+        result['batteryRange'] = [min(battery_samples), max(battery_samples)]
     result.update(status='PASSED', before=before, after=after, riseM=rise,
                   odometrySamples=len(samples), clockSamples=len(clocks),
                   simTimeRange=[clocks[0], clocks[-1]])

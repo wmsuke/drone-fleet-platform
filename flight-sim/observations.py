@@ -4,6 +4,7 @@ import math
 import re
 
 from nav_msgs.msg import Odometry
+from sensor_msgs.msg import BatteryState
 from rclpy.duration import Duration
 from rclpy.qos import QoSProfile, ReliabilityPolicy
 
@@ -39,7 +40,32 @@ def normalize_odometry(message, namespace):
     return observation
 
 
-def publisher(node, namespace):
+def normalize_battery(message, namespace):
+    stamp = message.header.stamp
+    if stamp.sec < 0 or not 0 <= stamp.nanosec < 1_000_000_000:
+        return None
+    observation = BatteryState()
+    observation.header.stamp = stamp
+    observation.header.frame_id = namespace[1:] + "/base_link"
+    # With fix_issue_225 the pinned Gazebo plugin emits SoC in percent.
+    # ros_gz 1.0.25 copies the numeric field verbatim.
+    fraction = message.percentage / 100
+    observation.present = (
+        math.isfinite(message.capacity) and message.capacity > 0
+        and math.isfinite(fraction) and 0 <= fraction <= 1
+        and math.isfinite(message.charge) and 0 <= message.charge <= message.capacity
+        and math.isclose(message.charge / message.capacity, fraction, abs_tol=1e-4)
+    )
+    for field in ("voltage", "current", "charge", "capacity"):
+        setattr(observation, field, getattr(message, field) if observation.present else math.nan)
+    observation.percentage = fraction if observation.present else math.nan
+    observation.temperature = math.nan  # Gazeboの電池モデルには温度観測がない。
+    observation.design_capacity = math.nan
+    observation.power_supply_status = message.power_supply_status
+    return observation
+
+
+def publisher(node, namespace, topic="odometry", message_type=Odometry):
     qos = QoSProfile(depth=5, reliability=ReliabilityPolicy.BEST_EFFORT,
                      deadline=Duration(seconds=2))
-    return node.create_publisher(Odometry, namespace + "/odometry", qos)
+    return node.create_publisher(message_type, namespace + "/" + topic, qos)

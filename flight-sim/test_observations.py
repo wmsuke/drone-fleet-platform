@@ -4,7 +4,8 @@ import math
 import unittest
 
 from nav_msgs.msg import Odometry
-from observations import fleet_namespace, normalize_odometry
+from observations import fleet_namespace, normalize_battery, normalize_odometry
+from sensor_msgs.msg import BatteryState
 
 
 def x3_observation():
@@ -63,6 +64,27 @@ class ObservationTests(unittest.TestCase):
                 message.pose.pose.orientation.z = 0.0
                 message.pose.pose.orientation.w = value
                 self.assertIsNone(normalize_odometry(message, fleet_namespace("gazebo-x3")))
+
+
+class BatteryTests(unittest.TestCase):
+    def test_percentage_requires_consistent_charge_and_capacity(self):
+        source = BatteryState()
+        source.header.stamp.sec = 3
+        source.capacity = 1.0
+        source.charge = 0.8
+        source.percentage = 80.0
+        namespace = fleet_namespace("gazebo-x3")
+        observation = normalize_battery(source, namespace)
+        self.assertTrue(observation.present)
+        self.assertAlmostEqual(observation.percentage, 0.8)
+        self.assertEqual(observation.header.stamp, source.header.stamp)
+        self.assertTrue(math.isnan(observation.temperature))
+        for invalid in (0.8, math.nan, -0.1, 110.0):
+            with self.subTest(percentage=invalid):
+                source.percentage = invalid
+                observation = normalize_battery(source, namespace)
+                self.assertFalse(observation.present)
+                self.assertTrue(math.isnan(observation.percentage))
 
 
 if __name__ == "__main__":

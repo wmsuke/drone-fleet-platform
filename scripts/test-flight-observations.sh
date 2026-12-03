@@ -43,9 +43,12 @@ docker build --network none -t "$ROS_BRIDGE_IMAGE" ros > "$results/bridge-build.
 "${compose[@]}" exec -T flight-sim bash -c \
   'source /opt/ros/jazzy/setup.bash && exec python3 /opt/flight/test_observations.py' \
   > "$results/normalization.log" 2>&1
-for attempt in 1 2; do
+for attempt in 1 2 3; do
+  battery_args=()
+  if [[ "$attempt" == 3 ]]; then battery_args+=(--with-battery); fi
   "${compose[@]}" exec -T flight-sim bash -c \
-    'source /opt/ros/jazzy/setup.bash && exec python3 /opt/flight/smoke.py --fleet-device gazebo-x3' \
+    'source /opt/ros/jazzy/setup.bash && exec python3 /opt/flight/smoke.py --fleet-device gazebo-x3 "$@"' flight-smoke \
+    "${battery_args[@]}" \
     > "$results/flight-$attempt.log" 2>&1 || {
       "${compose[@]}" cp flight-sim:/tmp/flight-results "$results/flight-$attempt" || true
       exit 1
