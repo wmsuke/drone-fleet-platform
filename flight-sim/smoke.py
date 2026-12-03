@@ -216,6 +216,13 @@ try:
         spin(0.1)
     hover = Twist()
     spin_sim(3, hover)
+    if args.serve and samples[-1]['position'][2] < 0.65:
+        # DDS discovery can let the model descend before the first hover command.
+        # Register home only after an observed hover inside the operating region.
+        climb = Twist()
+        climb.linear.z = 0.3
+        spin_sim(2, climb)
+        spin_sim(3, hover)
     before = samples[-1]
     home_orientation = latest_odometry.pose.pose.orientation
     up = Twist()
@@ -277,6 +284,7 @@ except TimeoutError as error:
     else:
         raise
 except Exception as error:
+    result['status'] = 'FAILED'
     result['reason'] = str(error)
     raise
 finally:
