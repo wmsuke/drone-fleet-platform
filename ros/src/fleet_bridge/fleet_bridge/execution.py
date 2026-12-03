@@ -1,7 +1,7 @@
 """SQLite owner threadでAction状態を進める。ROS待ち・MQTT接続と原子性を偽らない。"""
 
 import base64
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import math
@@ -79,6 +79,8 @@ class Execution:
         sample = self.ros.observations.execution_sample()
         return (self.owns and runtime is not None and runtime.ready and not runtime.has_active_goal
                 and configuration is not None and sample is not None and sample["battery"] >= 20
+                and (configuration["profile"]["definition"]["model"] != "gazebo_x3"
+                     or self.ros.simulation_evidence_ready(runtime.server_instance_id))
                 and sample["position"]["kind"] == "LOCAL")
 
     def uncertain(self, value, reason, raw=None):
@@ -124,6 +126,18 @@ class Execution:
         raw = bytes(serialize_message(result))
         try:
             frame = config["namespace"][1:] + "/map"
+            simulated = config["profile"]["definition"]["model"] == "gazebo_x3"
+            pose_stamp = result.final_pose.header.stamp
+            velocity_stamp = result.final_velocity.header.stamp
+            source_ns = pose_stamp.sec * 1_000_000_000 + pose_stamp.nanosec
+            if simulated:
+                invalid_stamp = (pose_stamp != velocity_stamp
+                                 or not 0 < source_ns < 2**53
+                                 or not 0 <= pose_stamp.nanosec < 1_000_000_000)
+            else:
+                invalid_stamp = any(
+                    abs(instant(stamp(result.finished_at)) - instant(stamp(sample))) >= 3
+                    for sample in (pose_stamp, velocity_stamp))
             started_at = stamp(result.started_at) if result.started else None
             finished_at = stamp(result.finished_at)
             numeric = [result.home_distance_m, result.stable_duration_s,
@@ -136,10 +150,7 @@ class Execution:
                     or result.final_velocity.header.frame_id != frame
                     or not all(math.isfinite(n) and abs(n) <= 1e9 for n in numeric)
                     or result.home_distance_m < 0 or result.stable_duration_s < 0
-                    or abs(instant(finished_at)
-                           - instant(stamp(result.final_pose.header.stamp))) >= 3
-                    or abs(instant(finished_at)
-                           - instant(stamp(result.final_velocity.header.stamp))) >= 3
+                    or invalid_stamp
                     or instant(finished_at) < instant(value["command"]["timestamp"])
                     or (started_at and (instant(started_at) < instant(value["command"]["timestamp"])
                                         or instant(started_at) >= instant(
@@ -185,6 +196,11 @@ class Execution:
             return
         fields = {"timestamp": finished_at, "status": state, "reason": result.reason,
                   "result": evidence}
+        if simulated:
+            fields["schemaVersion"] = 2
+            evidence["observation"] = {
+                "timeDomain": "ROS", "sourceNs": source_ns,
+                "worldInstanceId": config["serverInstanceId"]}
         if started_at:
             fields["startedAt"] = started_at
         self.commands.event(value["commandId"], "EXECUTION", fields, state)
@@ -267,7 +283,13 @@ class Execution:
                 or value["state"] not in ("SUCCEEDED", "FAILED", "CANCELLED")):
             return
         terminal = json.loads(progress["terminalEvent"])
-        if time.time() - instant(terminal["timestamp"]) > 5:
+        profile = value["configuration"]["profile"]["definition"]
+        stop_mode = "HOLD" if profile["model"] == "gazebo_x3" else "IDLE"
+        # simの減速を許容しつつ、元のAction期限内で待つ。
+        stop_deadline = instant(terminal["timestamp"]) + (15 if stop_mode == "HOLD" else 5)
+        if stop_mode == "HOLD":
+            stop_deadline = min(stop_deadline, instant(value["command"]["resultDeadline"]))
+        if time.time() > stop_deadline:
             return
         sample = self.ros.observations.execution_sample()
         valid = (runtime and runtime.server_instance_id
@@ -275,7 +297,8 @@ class Execution:
                  and runtime.configuration_id == value["configuration"]["adapterConfigurationId"]
                  and not runtime.has_active_goal and runtime.has_last_terminal_goal
                  and goal_id(runtime.last_terminal_goal_id) == value["goalId"]
-                 and runtime.flight_status == "IDLE" and sample and sample["flightStatus"] == "IDLE"
+                 and runtime.flight_status == stop_mode and sample
+                 and sample["flightStatus"] == stop_mode
                  and sample["position"]["kind"] == "LOCAL"
                  and sample["position"].get("velocity") is not None)
         if not valid:
@@ -284,6 +307,31 @@ class Execution:
         linear = sample["position"]["velocity"]["linear"]
         speed = math.sqrt(sum(linear[a]**2 for a in ("x", "y", "z")))
         sampled = sample["positionReceivedAt"]
+        if stop_mode == "HOLD":
+            source_ns = terminal.get("result", {}).get("observation", {}).get("sourceNs")
+            if source_ns is None:
+                return
+            window = self.ros.observations.hold_window(terminal["timestamp"], source_ns)
+            if window:
+                epoch, samples = window
+                first, last = samples[0], samples[-1]
+                elapsed = (datetime.fromisoformat(last["receivedAt"])
+                           - datetime.fromisoformat(first["receivedAt"]))
+                utc_dwell = elapsed // timedelta(milliseconds=1)
+                if utc_dwell < 1000:
+                    return
+                self.commands.event(command_id, "STOP_OBSERVATION", {
+                    "schemaVersion": 2, "reason": "STOP_OBSERVED",
+                    "terminalEventId": terminal["eventId"], "flightStatus": "HOLD",
+                    "speedMmPerSecond": max(x["speedMmPerSecond"] for x in samples),
+                    "yawRateMilliRadPerSecond": max(x["yawRateMilliRadPerSecond"] for x in samples),
+                    "dwellMs": min((last["sourceNs"] - first["sourceNs"]) // 1_000_000,
+                                   utc_dwell),
+                    "poseFrame": sample["position"]["frameId"], "clockEpoch": epoch,
+                    "worldClockEpoch": 0,
+                    "firstSampleAt": first["receivedAt"], "lastSampleAt": last["receivedAt"],
+                    "samples": samples})
+            return
         if speed > 0.05 or instant(sampled) < instant(terminal["timestamp"]):
             self.stop_since.pop(command_id, None)
             return
@@ -291,7 +339,7 @@ class Execution:
         if time.monotonic() - since >= 1 and instant(sampled) - instant(first) >= 1:
             self.commands.event(command_id, "STOP_OBSERVATION", {
                 "reason": "STOP_OBSERVED", "terminalEventId": terminal["eventId"],
-                "flightStatus": "IDLE", "speedMmPerSecond": math.ceil(speed * 1000),
+                "flightStatus": stop_mode, "speedMmPerSecond": math.ceil(speed * 1000),
                 "dwellMs": math.floor((instant(sampled) - instant(first)) * 1000),
                 "poseFrame": sample["position"]["frameId"],
                 "firstSampleAt": first, "lastSampleAt": sampled})
@@ -339,6 +387,8 @@ class Execution:
                         self.commands.event(command_id, "GOAL_ACCEPTED",
                                             {"reason": "GOAL_ACCEPTED"},
                                             "ACCEPTED")
+                        # 新しいgoalを照合してから、そのgoalのheartbeatへ切り替える。
+                        self.ros.request_runtime_probe()
                         self.results[command_id] = handle.get_result_async()
                     else:
                         self.rejections[command_id] = (

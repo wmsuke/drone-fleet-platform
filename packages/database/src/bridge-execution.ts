@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
-import { and, asc, eq, lte, sql } from "drizzle-orm";
+import { and, asc, between, eq, lte, sql } from "drizzle-orm";
 import {
   canonicalBridgeJson,
   type BridgeActionEvent,
+  type SimulationEvidenceEvent,
 } from "@drone-fleet/protocol";
 import {
   bridgeActionEvents as events,
@@ -16,6 +17,7 @@ import {
   bridgeCancelEvents,
   rosCommandCancels,
   bridgeHealthEvents,
+  simulationEvidenceEvents,
 } from "./schema.js";
 import type { Database } from "./connection.js";
 import type { Transaction } from "./ros-commands.js";
@@ -29,6 +31,141 @@ const hashBytes = (cdr: string) => {
     : null;
 };
 const terminal = ["SUCCEEDED", "FAILED", "REJECTED", "CANCELLED"];
+type SimulationStop = Extract<
+  BridgeActionEvent,
+  { kind: "STOP_OBSERVATION"; schemaVersion: 2 }
+>;
+
+function validHoldWindow(message: SimulationStop) {
+  const { samples } = message;
+  const first = samples[0];
+  const last = samples.at(-1);
+  return (
+    first?.receivedAt === message.firstSampleAt &&
+    last?.receivedAt === message.lastSampleAt &&
+    last.sourceNs - first.sourceNs >= message.dwellMs * 1_000_000 &&
+    message.speedMmPerSecond ===
+      Math.max(...samples.map((sample) => sample.speedMmPerSecond)) &&
+    message.yawRateMilliRadPerSecond ===
+      Math.max(...samples.map((sample) => sample.yawRateMilliRadPerSecond)) &&
+    message.yawRateMilliRadPerSecond <= 50 &&
+    samples.every((sample, index) => {
+      const previous = samples[index - 1];
+      if (!previous) return true;
+      const sourceGap = sample.sourceNs - previous.sourceNs;
+      const receiveGap =
+        Date.parse(sample.receivedAt) - Date.parse(previous.receivedAt);
+      return (
+        sample.sequence === previous.sequence + 1 &&
+        sourceGap > 0 &&
+        sourceGap <= 200_000_000 &&
+        receiveGap >= 0 &&
+        receiveGap <= 200
+      );
+    })
+  );
+}
+
+const slotNs = 100_000_000;
+const stopLimit = 50;
+
+function matchingMotion(
+  sample: SimulationEvidenceEvent["batch"]["samples"][number],
+  motion: SimulationStop["samples"][number],
+) {
+  const { x, y, z } = sample.linearMmPerSecond;
+  const axes = [Math.abs(x), Math.abs(y), Math.abs(z)];
+  const yaw = Math.abs(sample.angularMilliRadPerSecond.z);
+  // Both sources round the norm up; the saved component vector uses nearest integers.
+  const minSpeed = Math.ceil(
+    Math.hypot(...axes.map((axis) => Math.max(0, axis - 0.5))),
+  );
+  const maxSpeed = Math.ceil(Math.hypot(...axes.map((axis) => axis + 0.5)));
+  return (
+    sample.speedMmPerSecond <= stopLimit &&
+    sample.yawRateMilliRadPerSecond <= stopLimit &&
+    sample.speedMmPerSecond === motion.speedMmPerSecond &&
+    sample.yawRateMilliRadPerSecond === motion.yawRateMilliRadPerSecond &&
+    sample.speedMmPerSecond >= minSpeed &&
+    sample.speedMmPerSecond <= maxSpeed &&
+    sample.yawRateMilliRadPerSecond >= yaw &&
+    sample.yawRateMilliRadPerSecond <= yaw + 1
+  );
+}
+
+async function simulationStopCoverage(
+  tx: Transaction,
+  message: SimulationStop,
+) {
+  const first = message.samples[0]!.sourceNs;
+  const last = message.samples.at(-1)!.sourceNs;
+  const firstSlot = Math.floor(first / slotNs);
+  const lastSlot = Math.floor(last / slotNs);
+  const start = firstSlot - (firstSlot % 10);
+  const end = lastSlot - (lastSlot % 10);
+  const batches = await tx
+    .select({
+      message: simulationEvidenceEvents.message,
+      conflicted: sql<boolean>`EXISTS (${tx
+        .select({ id: conflicts.eventId })
+        .from(conflicts)
+        .where(eq(conflicts.eventId, simulationEvidenceEvents.eventId))})`,
+    })
+    .from(simulationEvidenceEvents)
+    .where(
+      and(
+        eq(simulationEvidenceEvents.deviceId, message.deviceId),
+        eq(simulationEvidenceEvents.worldInstanceId, message.serverInstanceId),
+        between(simulationEvidenceEvents.fromSequence, start, end),
+      ),
+    );
+  const motionByStamp = new Map(
+    message.samples.map((sample) => [sample.sourceNs, sample]),
+  );
+  for (const { message: evidence, conflicted } of batches) {
+    const { batch } = evidence;
+    if (
+      conflicted ||
+      evidence.inputOverflow ||
+      evidence.configurationId !== message.configurationId ||
+      evidence.journalId !== message.journalId ||
+      batch.clockEpoch !== message.worldClockEpoch ||
+      batch.contactCoverage !== "CLEAR"
+    )
+      return "CONFLICT";
+    const slots = new Map(
+      batch.samples.map((sample) => [sample.sourceSequence, sample]),
+    );
+    for (
+      let slot = Math.max(firstSlot, batch.fromSequence);
+      slot < Math.min(lastSlot + 1, batch.fromSequence + batch.expectedSamples);
+      slot++
+    ) {
+      const sample = slots.get(slot);
+      const wholeSlot = slot * slotNs >= first && (slot + 1) * slotNs <= last;
+      // Boundary slots can select an observation outside the STOP span.
+      if (!sample || sample.sourceNs < first || sample.sourceNs > last) {
+        if (wholeSlot) return "CONFLICT";
+        continue;
+      }
+      const motion = motionByStamp.get(sample.sourceNs);
+      const lag = motion
+        ? Date.parse(motion.receivedAt) - Date.parse(sample.observedAt)
+        : NaN;
+      if (
+        !motion ||
+        !(lag >= 0 && lag <= 200) ||
+        sample.contact !== "CLEAR" ||
+        sample.goalId !== message.goalId ||
+        sample.mode !== "HOLD" ||
+        sample.constraint !== null ||
+        !matchingMotion(sample, motion)
+      )
+        return "CONFLICT";
+    }
+  }
+  return batches.length === (end - start) / 10 + 1 ? "APPLIED" : "PENDING";
+}
 
 // API受付時の不変report/configを使い、実ROS startedAtが得られたときだけ作る。
 export async function bindExecution(
@@ -72,6 +209,12 @@ export function createBridgeExecutionRepository(db: Database) {
               .select()
               .from(bridgeHealthEvents)
               .where(eq(bridgeHealthEvents.eventId, message.eventId))
+          ).length ||
+          (
+            await tx
+              .select()
+              .from(simulationEvidenceEvents)
+              .where(eq(simulationEvidenceEvents.eventId, message.eventId))
           ).length
         ) {
           await tx
@@ -218,6 +361,17 @@ export function createBridgeExecutionRepository(db: Database) {
             next = message.status;
             startedAt = message.startedAt ? new Date(message.startedAt) : null;
             const evidence = message.result;
+            if (
+              evidence &&
+              (message.schemaVersion === 2
+                ? configuration.snapshot.profile.definition.model !==
+                    "gazebo_x3" ||
+                  message.result.observation.worldInstanceId !==
+                    message.serverInstanceId
+                : configuration.snapshot.profile.definition.model ===
+                  "gazebo_x3")
+            )
+              disposition = "CONFLICT";
             if (message.rawResult?.cdr) {
               const raw = Buffer.from(message.rawResult.cdr, "base64");
               if (
@@ -263,6 +417,7 @@ export function createBridgeExecutionRepository(db: Database) {
               .where(eq(events.eventId, message.terminalEventId));
             const end = Date.parse(message.lastSampleAt),
               begin = Date.parse(message.firstSampleAt);
+            const simulatedStop = message.schemaVersion === 2;
             if (
               !target.terminalEventId ||
               target.terminalEventId !== message.terminalEventId ||
@@ -271,6 +426,16 @@ export function createBridgeExecutionRepository(db: Database) {
               !["SUCCEEDED", "FAILED", "CANCELLED"].includes(
                 command.executionStatus,
               ) ||
+              message.flightStatus !==
+                (configuration.snapshot.profile.definition.model === "gazebo_x3"
+                  ? "HOLD"
+                  : "IDLE") ||
+              (message.flightStatus === "HOLD" && !validHoldWindow(message)) ||
+              (message.schemaVersion === 2 &&
+                (result.message.kind !== "EXECUTION" ||
+                  result.message.schemaVersion !== 2 ||
+                  result.message.result.observation.sourceNs >=
+                    message.samples[0]!.sourceNs)) ||
               message.speedMmPerSecond > 50 ||
               message.dwellMs < 1000 ||
               end - begin < 1000 ||
@@ -280,12 +445,18 @@ export function createBridgeExecutionRepository(db: Database) {
               end > timestamp.getTime() ||
               timestamp.getTime() - end >= 3000 ||
               timestamp.getTime() - Date.parse(result.message.timestamp) >
-                5000 ||
+                (simulatedStop ? 15_000 : 5000) ||
+              (simulatedStop && timestamp > target.resultDeadline) ||
               message.poseFrame !==
                 configuration.snapshot.namespace.slice(1) + "/map"
             )
               disposition = "CONFLICT";
-            else {
+            else if (message.schemaVersion === 2) {
+              const coverage = await simulationStopCoverage(tx, message);
+              if (coverage === "PENDING") return null; // Retry when the missing batch arrives.
+              disposition = coverage;
+            }
+            if (disposition === "APPLIED") {
               await tx
                 .update(targets)
                 .set({ stopConfirmed: true })

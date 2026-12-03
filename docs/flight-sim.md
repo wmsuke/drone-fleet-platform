@@ -28,3 +28,13 @@ bash scripts/test-flight-observations.sh
 固定X3の3D odometryをROSで受け取り、既存Bridgeの観測契約に変換する。固定worldではGazeboのworld原点とFleetのLOCAL map原点、モデル原点とbase_linkがそれぞれ一致する。Gazeboの3D odometryはworld基準のposeと機体基準のtwistを出すため、この組に限定して変換する。入力frame・時刻表現・有限値を検証し、同じsim timestampをBridgeへ伝える。座標変換の根拠は[Gazebo OdometryPublisherの実装](https://github.com/gazebosim/gz-sim/blob/a7f89720bbcb1a5191e4eb53917fef048c26740c/src/systems/odometry_publisher/OdometryPublisher.cc)を参照。
 
 専用Compose内でDDSはlocalhostに閉じ、BridgeのMQTTはその試験専用brokerへ接続する。APIへの到達試験ではLOCAL/ENUの位置と速度の単位、飛行中の高度変化、battery欠測を確認する。この経路は観測専用で、飛行指令は固定シナリオのROS入力から送る。
+
+観測試験の3回目は固定X3 worldにGazeboのLinearBatteryPluginを追加する。容量1.0 Ah、初期電荷0.8 Ah、消費負荷12.6 Wのシミュレーション設定で、worldのSHA-256とプラグインから観測した残量の範囲を保存する。電池モデルは `fix_issue_225` を有効にし、残量を0〜100%で出力する。ros_gzが元の値を保持するため、ROS Adapterで0〜1の割合へ変換し、容量・電荷との整合を検証する。既存Bridgeが0〜100%へ変換する。モデルに温度観測がないため、温度は欠測になる。最初の2回は電池モデルを搭載しないworldで、欠測と時計リセットを検証する。[Gazebo LinearBatteryPlugin](https://github.com/gazebosim/gz-sim/blob/a7f89720bbcb1a5191e4eb53917fef048c26740c/src/systems/battery_plugin/LinearBatteryPlugin.cc)
+
+### 帰還Actionと停止観測
+
+同じ結合試験の最後にGazebo専用プロファイル `gazebo-x3-return-home` を起動する。ローカルの準備手順でホバー位置をhomeに登録し、そこから離れた位置で操作受付を開始する。構成報告はhome、world、実行時のパッケージとAdapterをdigestで結び付ける。対応操作は `RETURN_HOME`。再起動は能力不一致として拒否する。
+
+位置と電池に加え、制御状態、接触監視の鮮度、Bridge heartbeat、範囲と期限を照合する。帰還指令はGazeboの機体座標へ変換してローカルのROS経路から送る。接触モニターは各物理ステップの接触を集約し、接触のない区間も配信する。時計逆転後は操作を再許可せず、試験環境を起動し直す。
+
+中断や異常時は速度指令をゼロにして `HOLD` へ移る。Bridgeは終端後の同一goalと構成に対し、`HOLD` に加えて並進速度・yaw速度が閾値以下で継続した証拠を保存する。これはシミュレーション内のホバー停止観測で、着陸や実機の停止を意味しない。

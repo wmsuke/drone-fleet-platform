@@ -37,6 +37,7 @@ def test_goal_transition_sends_immediately_without_extending_permission(monkeypa
     client.permit_heartbeat("owner", state)
     client.publish_heartbeat(now[0])
     assert client.heartbeat_publisher.publish.call_count == 2
+
     sent = client.heartbeat_publisher.publish.call_args.args[0]
     assert sent.has_goal and sent.goal_id == state.active_goal_id
     # タイマだけではpermissionの1.5秒失効を延長しない。
@@ -47,3 +48,24 @@ def test_goal_transition_sends_immediately_without_extending_permission(monkeypa
     client.permit_heartbeat("owner", None)
     client.publish_heartbeat(now[0])
     assert client.heartbeat_publisher.publish.call_count == 2
+
+
+def test_goal_acceptance_requests_one_early_runtime_probe(monkeypatch):
+    monkeypatch.setattr("fleet_bridge.ros_client.time.monotonic", lambda: 10.0)
+    client = RosClient.__new__(RosClient)
+    client.config = SimpleNamespace(device_id="test")
+    client.publish_heartbeat = Mock()
+    client.tick_configuration = Mock()
+    client.client = Mock()
+    client.pending = None
+    client.next_probe = 10.9
+    client.probe_requested = threading.Event()
+
+    client.tick()
+    client.client.call_async.assert_not_called()
+    client.request_runtime_probe()
+    client.tick()
+    client.client.call_async.assert_called_once()
+    assert client.client.call_async.call_args.args[0].device_id == "test"
+    assert not client.probe_requested.is_set()
+    assert client.next_probe == 11.0

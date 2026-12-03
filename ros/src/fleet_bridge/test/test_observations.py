@@ -183,6 +183,48 @@ def test_sim_clock_is_not_utc_and_system_backlog_is_stale(observer):
     assert observations.snapshot()["battery"] is None
 
 
+@pytest.mark.parametrize("fault", ["gap", "speed", "yaw", "clock_reset", "qos"])
+def test_hold_window_requires_continuous_stationary_odometry(observer, fault):
+    observations, clock, config = observer
+    message = stamped(Odometry())
+    message.header.frame_id = config.namespace[1:] + "/map"
+    message.child_frame_id = config.namespace[1:] + "/base_link"
+    terminal = "1970-01-01T00:00:00.000Z"
+
+    def sample(index, speed=0.0, yaw=0.0):
+        clock[0] += 0.1
+        message.header.stamp.sec, fraction = divmod(1000 + index, 10)
+        message.header.stamp.nanosec = fraction * 100_000_000
+        message.twist.twist.linear.x = speed
+        message.twist.twist.angular.z = yaw
+        observations.receive("odometry", message, sim_time=True)
+
+    for index in range(8):
+        sample(index)
+    assert observations.hold_window(terminal) is None
+
+    if fault == "gap":
+        clock[0] += 1.5
+    elif fault == "speed":
+        sample(8, speed=0.051)
+    elif fault == "yaw":
+        sample(8, yaw=-0.051)
+    elif fault == "clock_reset":
+        sample(4)
+    else:
+        observations.incompatible("odometry")
+
+    for index in range(9, 15):
+        sample(index)
+    assert observations.hold_window(terminal) is None
+    for index in range(15, 23):
+        sample(index)
+    epoch, samples = observations.hold_window(terminal)
+    assert epoch == (2 if fault == "clock_reset" else 1)
+    assert samples[-1]["sourceNs"] - samples[0]["sourceNs"] >= 1_000_000_000
+    assert all(b["sequence"] == a["sequence"] + 1 for a, b in zip(samples, samples[1:]))
+
+
 def test_real_dds_incompatible_qos_and_publisher_stop(tmp_path):
     import time
     from rclpy.node import Node

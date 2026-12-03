@@ -5,3 +5,13 @@
 !flight-sim/packages.amd64.tsv
 !flight-sim/observations.py
 !flight-sim/test_observations.py
+!flight-sim/battery-world.py
+!flight-sim/action_adapter.py
+!flight-sim/evidence.py
+!ros/src/
+!ros/src/fleet_bridge_interfaces/
+!ros/src/fleet_bridge_interfaces/**
+!ros/src/fleet_reference/
+!ros/src/fleet_reference/**
+!flight-sim/contact/
+!flight-sim/contact/**

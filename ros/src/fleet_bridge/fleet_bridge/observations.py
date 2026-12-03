@@ -1,5 +1,6 @@
 """ROS観測を単位・frame・source時刻を保持してsnapshot化する。"""
 
+from collections import deque
 from datetime import datetime, timezone
 import math
 import threading
@@ -46,10 +47,14 @@ class Observations:
         self.truncated = False
         self.domain = "SYSTEM"
         self.qos_errors = set()
+        self.motion = deque(maxlen=256)
+        self.motion_sequence = 0
 
     def incompatible(self, topic):
         with self.guard:
             self.qos_errors.add(topic)
+            if topic == "odometry":
+                self.motion.clear()
             self.revision += 1
 
     def receive(self, topic, message, sim_time=False):
@@ -68,6 +73,7 @@ class Observations:
             if reset:
                 self.epoch += 1
                 self.samples.clear()
+                self.motion.clear()
                 self.stamps.clear()
                 self.revision += 1
                 if ns > 0:
@@ -113,6 +119,25 @@ class Observations:
                     save("position", {"kind": "LOCAL", "frameId": message.header.frame_id,
                                       "convention": "ENU", "unit": "m", "pose": pose,
                                       "velocity": velocity})
+                if sim_time:
+                    self.motion_sequence += 1
+                    previous_motion = self.motion[-1] if self.motion else None
+                    if (not linear or not angular or not pose
+                            or self.samples["position"][1]["reason"] != "VALID"
+                            or math.hypot(*linear.values()) > 0.05
+                            or abs(angular["z"]) > 0.05
+                            or (previous_motion and (
+                                ns - previous_motion[1]["sourceNs"] > 200_000_000
+                                or now - previous_motion[0] > 0.2))):
+                        self.motion.clear()
+                    else:
+                        self.motion.append((now, {
+                            "sequence": self.motion_sequence,
+                            "sourceNs": ns,
+                            "receivedAt": quality["receivedAt"],
+                            "speedMmPerSecond": math.ceil(math.hypot(*linear.values()) * 1000),
+                            "yawRateMilliRadPerSecond": math.ceil(abs(angular["z"]) * 1000),
+                        }))
             elif topic == "fix":
                 valid = (0 <= message.status.status <= 2 and math.isfinite(message.latitude)
                          and math.isfinite(message.longitude) and -90 <= message.latitude <= 90
@@ -135,7 +160,7 @@ class Observations:
             elif topic == "runtime_state":
                 valid = (message.device_id == self.config.device_id
                          and message.header.frame_id == self.config.namespace[1:] + "/map"
-                         and message.flight_status in ("IDLE", "FLYING", "RETURNING_HOME"))
+                         and message.flight_status in ("IDLE", "FLYING", "RETURNING_HOME", "HOLD"))
                 save("flightStatus", message.flight_status if valid else "UNKNOWN",
                      "VALID" if valid else "INVALID")
             self.revision += 1
@@ -188,6 +213,18 @@ class Observations:
             return {"observation_quality": reasons,
                     "observation_qos_incompatible": sorted(self.qos_errors),
                     "observation_clock_epoch": self.epoch}
+
+    def hold_window(self, terminal_at, terminal_source_ns=0):
+        with self.guard:
+            if not self.motion or self.now() - self.motion[-1][0] > 0.2:
+                return None
+            window = [(received, value) for received, value in self.motion
+                      if value["receivedAt"] >= terminal_at
+                      and value["sourceNs"] > terminal_source_ns]
+            if (not window or window[-1][0] - window[0][0] < 1
+                    or window[-1][1]["sourceNs"] - window[0][1]["sourceNs"] < 1_000_000_000):
+                return None
+            return self.epoch, [value for _, value in window]
 
     def execution_sample(self):
         with self.guard:

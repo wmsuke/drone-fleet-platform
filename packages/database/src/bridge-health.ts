@@ -7,6 +7,7 @@ import {
 import {
   bridgeHealthEvents as events,
   bridgeReports,
+  simulationEvidenceEvents,
   bridgeActionEvents,
   bridgeCancelEvents,
   bridgeConflicts,
@@ -46,6 +47,12 @@ export function createBridgeHealthRepository(db: Database) {
               .select()
               .from(bridgeReports)
               .where(eq(bridgeReports.eventId, message.eventId))
+          ).length ||
+          (
+            await tx
+              .select()
+              .from(simulationEvidenceEvents)
+              .where(eq(simulationEvidenceEvents.eventId, message.eventId))
           ).length ||
           !!action ||
           !!cancel;

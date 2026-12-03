@@ -10,7 +10,7 @@ import { setTimeout } from "node:timers/promises";
 const base = `http://127.0.0.1:${process.argv[2]}/devices/gazebo-x3`;
 const namespace = `fleet/d_${Buffer.from("gazebo-x3").toString("hex")}`;
 const runs = await Promise.all(
-  [1, 2].map(async (attempt) => {
+  [1, 2, 3].map(async (attempt) => {
     const path = join(process.argv[3], `flight-${attempt}`, "result.json");
     return JSON.parse(await readFile(path, "utf8"));
   }),
@@ -24,9 +24,19 @@ for (const run of runs) {
 }
 assert.notEqual(runs[0].worldInstanceId, runs[1].worldInstanceId);
 assert.equal(runs[0].worldSha256, runs[1].worldSha256);
+assert.notEqual(runs[1].worldInstanceId, runs[2].worldInstanceId);
+assert.notEqual(runs[1].worldSha256, runs[2].worldSha256);
+assert.deepEqual(
+  runs.map((run) => run.batteryEnabled),
+  [false, false, true],
+);
+const [minimumBattery, maximumBattery] = runs[2].batteryRange.map(
+  (value) => value * 100,
+);
+assert(maximumBattery > minimumBattery);
 const deadline = performance.now() + 15_000;
 while (performance.now() < deadline) {
-  const response = await fetch(`${base}/observations?limit=100`, {
+  const response = await fetch(`${base}/observations?limit=1000`, {
     signal: AbortSignal.timeout(2000),
   });
   if (response.ok) {
@@ -48,7 +58,27 @@ while (performance.now() < deadline) {
     const ascents = [...heightsByEpoch.values()].filter(
       (heights) => Math.max(...heights) - Math.min(...heights) > 0.3,
     );
-    if (ascents.length >= 2) {
+    const batterySamples = samples.filter((sample) => sample.battery !== null);
+    if (ascents.length >= 3 && batterySamples.length >= 2) {
+      const batteryEpoch = Math.max(...heightsByEpoch.keys());
+      assert(
+        samples.some(
+          (sample) =>
+            sample.quality.position.clockEpoch < batteryEpoch &&
+            sample.battery === null,
+        ),
+      );
+      for (const sample of batterySamples) {
+        assert.equal(sample.quality.battery.reason, "VALID");
+        assert.equal(sample.quality.battery.timeDomain, "ROS");
+        assert.equal(sample.quality.battery.clockEpoch, batteryEpoch);
+        assert(sample.battery >= minimumBattery - 0.001);
+        assert(sample.battery <= maximumBattery + 0.001);
+      }
+      assert(
+        Math.max(...batterySamples.map((sample) => sample.battery)) >
+          Math.min(...batterySamples.map((sample) => sample.battery)),
+      );
       for (const sample of samples) {
         assert.equal(sample.position.frameId, `${namespace}/map`);
         assert.equal(
@@ -59,7 +89,7 @@ while (performance.now() < deadline) {
         assert.equal(sample.position.unit, "m");
         assert.equal(sample.position.velocity.linearUnit, "m/s");
         assert.equal(sample.position.velocity.angularUnit, "rad/s");
-        assert.equal(sample.battery, null);
+        assert.equal(sample.temperature, null);
         assert.equal(sample.flightStatus, "UNKNOWN");
       }
       for (const type of ["RETURN_HOME", "REBOOT"]) {

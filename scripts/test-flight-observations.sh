@@ -41,11 +41,14 @@ docker build --network none -t "$ROS_BRIDGE_IMAGE" ros > "$results/bridge-build.
 "${compose[@]}" up -d --wait --wait-timeout 120 postgres mqtt migrate telemetry-ingestor api \
   flight-sim flight-bridge
 "${compose[@]}" exec -T flight-sim bash -c \
-  'source /opt/ros/jazzy/setup.bash && exec python3 /opt/flight/test_observations.py' \
+  'source /opt/ros/jazzy/setup.bash && source /opt/flight-ros/install/setup.bash && exec python3 /opt/flight/test_observations.py' \
   > "$results/normalization.log" 2>&1
-for attempt in 1 2; do
+for attempt in 1 2 3; do
+  battery_args=()
+  if [[ "$attempt" == 3 ]]; then battery_args+=(--with-battery); fi
   "${compose[@]}" exec -T flight-sim bash -c \
-    'source /opt/ros/jazzy/setup.bash && exec python3 /opt/flight/smoke.py --fleet-device gazebo-x3' \
+    'source /opt/ros/jazzy/setup.bash && exec python3 /opt/flight/smoke.py --fleet-device gazebo-x3 "$@"' flight-smoke \
+    "${battery_args[@]}" \
     > "$results/flight-$attempt.log" 2>&1 || {
       "${compose[@]}" cp flight-sim:/tmp/flight-results "$results/flight-$attempt" || true
       exit 1
@@ -54,3 +57,31 @@ for attempt in 1 2; do
   "${compose[@]}" exec -T flight-sim mv /tmp/flight-results "/tmp/flight-results-$attempt"
 done
 node scripts/verify-flight-observations.mjs "$API_PORT" "$results" | tee "$results/observations.json"
+
+"${compose[@]}" exec -T flight-sim bash -c   'source /opt/ros/jazzy/setup.bash && source /opt/flight-ros/install/setup.bash && exec python3 /opt/flight/smoke.py --fleet-device gazebo-x3 --with-battery --serve'   > "$results/action-world.log" 2>&1 &
+action_process=$!
+action_status=0
+node scripts/verify-flight-actions.mjs "$API_PORT" > "$results/actions.json" 2> "$results/actions.log" || action_status=$?
+"${compose[@]}" exec -T postgres psql -U drone_fleet -d drone_fleet -Atc \
+  "SELECT json_build_object('message', message, 'receivedAt', received_at, 'payloadHash', payload_hash)
+   FROM simulation_evidence_events ORDER BY from_sequence" \
+  > "$results/simulation-evidence.jsonl" || action_status=1
+if [[ "$action_status" == 0 ]]; then
+  node scripts/verify-flight-evidence.mjs "$results/actions.json" "$results/simulation-evidence.jsonl" || action_status=1
+fi
+if [[ "$action_status" == 0 ]]; then
+  world_id=$(node -e 'const a=JSON.parse(require("fs").readFileSync(process.argv[1])); console.log(a.returned.configuration.serverInstanceId)' "$results/actions.json")
+  "${compose[@]}" exec -T -e "GZ_PARTITION=$world_id" flight-sim bash -c \
+    'source /opt/ros/jazzy/setup.bash && exec gz service -s /world/multicopter/control \
+       --reqtype gz.msgs.WorldControl --reptype gz.msgs.Boolean \
+       --timeout 3000 --req "reset: {all: true}"' > "$results/world-reset.log" || action_status=1
+  if ! grep -q 'data: true' "$results/world-reset.log"; then action_status=1; fi
+fi
+if [[ "$action_status" == 0 ]]; then
+  node scripts/verify-flight-actions.mjs "$API_PORT" --reset "$world_id" \
+    > "$results/world-reset.json" 2>> "$results/world-reset.log" || action_status=1
+fi
+"${compose[@]}" exec -T flight-sim touch /tmp/flight-results/stop || action_status=1
+wait "$action_process" || action_status=1
+"${compose[@]}" cp flight-sim:/tmp/flight-results "$results/action-world" || action_status=1
+exit "$action_status"

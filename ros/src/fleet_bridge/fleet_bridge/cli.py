@@ -56,6 +56,7 @@ def run(config, stopping):
     telemetry_due = {}
     telemetry_epoch = None
     report_serial = None
+    simulation_configuration = None
     next_report = 0
     next_event = 0
     event_due = {}
@@ -99,6 +100,8 @@ def run(config, stopping):
             if observation is not None:
                 journal.observation(observation)
             reported = ros.configuration_snapshot()
+            if simulation_configuration:
+                ros.store_simulation_batches(journal, simulation_configuration)
             if reported and reported[0] != report_serial and time.monotonic() >= next_report:
                 from fleet_reference.configuration import digest
                 previous = journal.db.execute(
@@ -106,6 +109,8 @@ def run(config, stopping):
                 if (not commands.open_commands()
                         or previous == digest(reported[1])):
                     journal.configuration_report(reported[1])
+                    model = reported[1]["profile"]["definition"]["model"]
+                    simulation_configuration = reported[1] if model == "gazebo_x3" else None
                     report_serial = reported[0]
                     next_report = time.monotonic() + 5
             health.tick(transport.snapshot(), ready)

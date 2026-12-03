@@ -210,7 +210,8 @@ class Journal:
                 "SELECT journal,configuration,revision,sequence FROM bridge_counters").fetchone()
             revision += int(previous != configuration_id)
             sequence += 1
-            message = {"schemaVersion": 1, "deviceId": self.config.device_id,
+            version = 2 if configuration["profile"]["definition"]["model"] == "gazebo_x3" else 1
+            message = {"schemaVersion": version, "deviceId": self.config.device_id,
                        "kind": "CONFIGURATION", "eventId": str(uuid.uuid4()),
                        "sessionId": self.session, "journalId": journal, "sequence": sequence,
                        "configurationId": configuration_id, "configurationRevision": revision,
@@ -229,6 +230,40 @@ class Journal:
 
     def pending_bridge_events(self):
         return self.db.execute("SELECT id,body FROM bridge_outbox ORDER BY id LIMIT 100").fetchall()
+
+    def simulation_evidence(self, raw, configuration, overflow):
+        with self.db:
+            journal, configuration_id, sequence = self.db.execute(
+                "SELECT journal,configuration,sequence FROM bridge_counters").fetchone()
+            if digest(configuration) != configuration_id:
+                return None
+            try:
+                value = json.loads(raw)
+                batch = value["batch"]
+                adapter_id = configuration["adapterConfigurationId"]
+                if (configuration["profile"]["definition"]["model"] != "gazebo_x3"
+                        or batch["worldInstanceId"] != configuration["serverInstanceId"]
+                        or value["adapterConfigurationId"] != adapter_id):
+                    return None
+                event = {"schemaVersion": 2, "kind": "SIMULATION_EVIDENCE",
+                         "deviceId": self.config.device_id, "timestamp": value["timestamp"],
+                         "eventId": str(uuid.uuid4()), "sessionId": self.session,
+                         "journalId": journal, "sequence": sequence + 1,
+                         "configurationId": configuration_id, "inputOverflow": overflow,
+                         "adapterConfigurationId": adapter_id,
+                         "serverInstanceId": configuration["serverInstanceId"], "batch": batch}
+                self.validate_bridge(event)
+                body = canonical(event)
+            except (ValueError, TypeError, KeyError, fastjsonschema.JsonSchemaException):
+                return None
+            size = len(body.encode())
+            if size > 32768:
+                raise JournalError("BRIDGE_PACKET_TOO_LARGE")
+            self.capacity(size)
+            self.db.execute("INSERT INTO bridge_outbox(event,hash,body) VALUES (?,?,?)",
+                            (event["eventId"], digest(event), body))
+            self.db.execute("UPDATE bridge_counters SET sequence=?", (sequence + 1,))
+            return batch
 
     def close(self):
         if self.db is not None:

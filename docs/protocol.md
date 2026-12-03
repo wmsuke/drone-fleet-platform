@@ -68,6 +68,14 @@ v0.6.0の起動・通信対応表・更新順と責務/保証範囲は[ROSデモ
 
 #196で[ROS_HEALTHと機体側拒否の証拠](ros-recovery.md)をbridge-events v1へ追加した。healthはcommandを捏造せず、接続・観測鮮度・未解決goal・欠損件数を分離する。DB receiptまで再送し、新Bridgeのreadyは新鮮なhealthでも検証する。GOAL_REJECTEDは照合できた場合だけadapterDecisionのreason/CDR/hashを持つ。
 
+Gazebo X3の停止観測は同じ`bridge-events`トピックへ`schemaVersion: 2`の`STOP_OBSERVATION`として送る。`HOLD`の観測には起動世代の`serverInstanceId`、`clockEpoch`、終端観測以降1秒以上の連続したodometryを含める。保存側は連番・source時刻・受信UTC・速度・yaw角速度を検証して停止を確定する。停止観測の受付は終端から15秒以内かつ元のAction期限内とする。`schemaVersion: 1`の停止観測は従来の`IDLE`形式と5秒の受付上限を使う。
+
+`clockEpoch`はBridgeの受信世代、`worldClockEpoch`は`serverInstanceId`で特定するGazebo worldの時計世代を示す。worldリセット後は元の起動世代で操作を再開しないため、停止観測が参照するworld世代は0とする。停止窓に含まれる保存サンプルは、同じsource時刻の停止サンプルと照合する。Adapterでの観測からBridgeでの受信までを200 ms以内とし、`HOLD`、制約なし、並進速度50 mm/s以下、yaw角速度50 mrad/s以下を確認する。両経路は並進速度のノルムとyaw角速度の絶対値を整数へ切り上げる。保存サンプルの軸ごとの丸め値とも整合することを確認する。窓の端にかかる100 ms区間は、窓内に入るサンプルだけを照合し、接触監視は端を含む全バッチで確認する。未到着バッチは再送を待ち、保存済みバッチの欠測や矛盾は`CONFLICT`として記録する。
+
+Gazebo X3の構成報告、結果報告、`SIMULATION_EVIDENCE`は`bridge-events` v2を使う。結果の`finishedAt`はUTC、`result.observation.sourceNs`は元のGazebo時刻とする。Adapterは終端時に直近200 ms以内に受信した姿勢と速度を使う。鮮度を確認できない結果はBridgeで`UNCERTAIN`にする。
+
+`SIMULATION_EVIDENCE`はシミュレーション時刻の1秒を100 msの10区間に分ける。各区間で受信した位置・姿勢・速度・電池・mode・制約・接触を最大1件記録し、未受信区間は欠測数に残す。接触は20 msごとの監視窓から`CLEAR`、`CONTACT`、`UNKNOWN`を記録する。Bridgeは重要outboxに保存し、PostgreSQLの`simulation_evidence_events`への保存確認まで同一eventを再送する。保存側は世界・構成・連番の範囲を検証し、同じ観測範囲やevent IDへの別本文を拒否する。Gazeboの停止確定には、停止窓を覆う同一goalの欠測なし・接触なしの保存済み観測が必要になる。
+
 #195で[中断通信](ros-cancellation.md)を追加した。bridge-requests v1のCANCEL_COMMANDは固定command/goal/config/serverとcancelId・10秒期限を持つ。bridge-events v1のCANCELで受領・送信意図・ROS受付/拒否・不確定を通知し、実行終端と停止観測は既存の別eventを使う。QUERY_COMMAND_STATEは未追加。
 
 #189の[ADR 0008](adr/0008-ros2-bridge-contract-and-recovery.md)にROS topic/Action、QoS、batteryの比率→%、LOCAL/GPSと欠測、ROS時刻/UTC、commandId/goal UUID、cancel/停止の対応を定めた。現行telemetry v1/v2とACK v3にはROSのLOCAL・非開始拒否・CANCELLEDを無理に詰め込まない。

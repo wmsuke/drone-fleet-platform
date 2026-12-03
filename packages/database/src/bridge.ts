@@ -22,12 +22,14 @@ import {
   bridgeCancelEvents,
   rosCommandCancels,
   bridgeHealthEvents,
+  simulationEvidenceEvents,
 } from "./schema.js";
 import type { Database } from "./connection.js";
 import { appendAudit } from "./audit.js";
 import { createBridgeExecutionRepository } from "./bridge-execution.js";
 import { createRosCancelRepository } from "./ros-cancels.js";
 import { createBridgeHealthRepository } from "./bridge-health.js";
+import { createSimulationEvidenceRepository } from "./simulation-evidence.js";
 import { rosReadiness, RosCommandError } from "./ros-commands.js";
 
 export function bridgeDigest(value: unknown) {
@@ -71,6 +73,7 @@ function documents(
 export function createBridgeRepository(db: Database) {
   const executions = createBridgeExecutionRepository(db);
   const cancellations = createRosCancelRepository(db);
+  const simulationEvidence = createSimulationEvidenceRepository(db);
   const health = createBridgeHealthRepository(db);
   return {
     cancellations,
@@ -101,6 +104,8 @@ export function createBridgeRepository(db: Database) {
         return health.save(message, receivedAt);
       if (message.kind === "CANCEL")
         return cancellations.save(message, receivedAt);
+      if (message.kind === "SIMULATION_EVIDENCE")
+        return simulationEvidence.save(message, receivedAt);
       if (message.kind !== "CONFIGURATION")
         return executions.save(message, receivedAt);
       if (
@@ -121,6 +126,12 @@ export function createBridgeRepository(db: Database) {
               .select()
               .from(bridgeHealthEvents)
               .where(eq(bridgeHealthEvents.eventId, message.eventId))
+          ).length ||
+          (
+            await tx
+              .select()
+              .from(simulationEvidenceEvents)
+              .where(eq(simulationEvidenceEvents.eventId, message.eventId))
           ).length
         ) {
           await tx
@@ -380,7 +391,7 @@ export function createBridgeRepository(db: Database) {
       configurationId: string,
       startedAt: Date,
     ) {
-      bridgeConfigurationEventSchema.shape.eventId.parse(goalId);
+      bridgeConfigurationEventSchema.options[0].shape.eventId.parse(goalId);
       return db.transaction(async (tx) => {
         const [command] = await tx
           .select()

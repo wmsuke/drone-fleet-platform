@@ -74,6 +74,7 @@ export {
   bridgeCancelEvents,
   bridgeHealthEvents,
   bridgeActionEvents,
+  simulationEvidenceEvents,
 } from "./schema.js";
 export * from "./bridge.js";
 export * from "./ros-commands.js";

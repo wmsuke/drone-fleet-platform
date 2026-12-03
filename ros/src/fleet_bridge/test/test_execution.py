@@ -114,6 +114,23 @@ def test_invalid_result_preserves_raw_hash_as_uncertain_not_success(tmp_path):
     journal.close()
 
 
+def test_simulation_result_preserves_source_time_separate_from_finish_utc(tmp_path):
+    journal, commands, execution, value, now = fixture(tmp_path)
+    value["configuration"]["profile"]["definition"]["model"] = "gazebo_x3"
+    response = result(value, now)
+    source = Time(sec=12, nanosec=40_000_000)
+    response.final_pose.header.stamp = source
+    response.final_velocity.header.stamp = source
+    execution.process_result(value, SimpleNamespace(status=4, result=response))
+    message = json.loads(journal.pending_bridge_events()[0][1])
+    assert (message["schemaVersion"], message["status"]) == (2, "SUCCEEDED")
+    assert message["timestamp"] == utc(now)
+    assert message["result"]["observation"] == {
+        "timeDomain": "ROS", "sourceNs": 12_040_000_000,
+        "worldInstanceId": value["configuration"]["serverInstanceId"]}
+    journal.close()
+
+
 def test_requery_budget_is_not_reset_by_process_reopen(tmp_path):
     journal, commands, _, value, now = fixture(tmp_path)
     config = journal.config
