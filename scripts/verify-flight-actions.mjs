@@ -198,9 +198,13 @@ assert.equal(replay.body.attempts[0].attemptId, attempts[0].attemptId);
 const blocked = await request(`${device}/commands`, { type: "RETURN_HOME" });
 assert.equal(blocked.status, 409);
 assert.equal(blocked.body.error, "DEVICE_RESERVED_FOR_TASK");
-const taskExecution = await stopped(attempts[0].commandId, "SUCCEEDED");
 const task = await until("Task awaiting evaluation", async () => {
   const response = await request(`/tasks/${taskId}`);
+  assert.notEqual(
+    response.body.status,
+    "WAITING_FOR_HUMAN",
+    JSON.stringify(response),
+  );
   return (
     response.status === 200 &&
     response.body.status === "EVALUATING" &&
@@ -209,6 +213,8 @@ const task = await until("Task awaiting evaluation", async () => {
 });
 assert.equal(task.outcome, null);
 assert.equal(task.attempts.length, 1);
+const taskExecution = await execution(attempts[0].commandId);
+assert.equal(taskExecution.command.executionStatus, "SUCCEEDED");
 assert.equal(task.attempts[0].goalId, taskExecution.target.goalId);
 process.stdout.write(
   JSON.stringify({ cancelled, returned, refusal, task }, null, 2) + "\n",
