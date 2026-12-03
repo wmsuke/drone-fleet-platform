@@ -70,12 +70,14 @@ class RosClient:
         self.simulation_batches = deque(maxlen=32)
         self.simulation_overflow = False
         self.simulation_ready = None
-        if self.node.get_parameter("use_sim_time").value:
+        simulation = self.node.get_parameter("use_sim_time").value
+        if simulation:
             self.node.create_subscription(String, "simulation_evidence",
                                           self.receive_simulation_batch, 32)
         self.subscriptions = []
         for topic, message_type, reliable, depth in (
-                ("battery", BatteryState, False, 5), ("odometry", Odometry, False, 5),
+                ("battery", BatteryState, False, 5),
+                ("odometry", Odometry, simulation, 32 if simulation else 5),
                 ("fix", NavSatFix, False, 5), ("diagnostics", DiagnosticArray, True, 10),
                 ("runtime_state", RuntimeState, True, 1)):
             qos = QoSProfile(depth=depth, deadline=Duration(seconds=2), reliability=(

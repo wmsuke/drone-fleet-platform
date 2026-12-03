@@ -70,6 +70,9 @@ def normalize_battery(message, namespace):
 
 
 def publisher(node, namespace, topic="odometry", message_type=Odometry):
-    qos = QoSProfile(depth=5, reliability=ReliabilityPolicy.BEST_EFFORT,
+    # DB照合には同じsource stampのodometryをBridgeでも受信する必要がある。
+    reliability = (ReliabilityPolicy.RELIABLE if topic == "odometry"
+                   else ReliabilityPolicy.BEST_EFFORT)
+    qos = QoSProfile(depth=32 if topic == "odometry" else 5, reliability=reliability,
                      deadline=Duration(seconds=2))
     return node.create_publisher(message_type, namespace + "/" + topic, qos)

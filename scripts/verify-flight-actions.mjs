@@ -91,6 +91,8 @@ async function stopped(id, state) {
       state + " and HOLD observed",
       async () => {
         result = await execution(id);
+        if (result.target.conflicted)
+          throw Error("Conflicting Action evidence");
         if (
           ["UNCERTAIN", "FAILED", "REJECTED"].includes(
             result.command.executionStatus,

@@ -62,11 +62,11 @@ node scripts/verify-flight-observations.mjs "$API_PORT" "$results" | tee "$resul
 action_process=$!
 action_status=0
 node scripts/verify-flight-actions.mjs "$API_PORT" > "$results/actions.json" 2> "$results/actions.log" || action_status=$?
+"${compose[@]}" exec -T postgres psql -U drone_fleet -d drone_fleet -Atc \
+  "SELECT json_build_object('message', message, 'receivedAt', received_at, 'payloadHash', payload_hash)
+   FROM simulation_evidence_events ORDER BY from_sequence" \
+  > "$results/simulation-evidence.jsonl" || action_status=1
 if [[ "$action_status" == 0 ]]; then
-  "${compose[@]}" exec -T postgres psql -U drone_fleet -d drone_fleet -Atc \
-    "SELECT json_build_object('message', message, 'receivedAt', received_at, 'payloadHash', payload_hash)
-     FROM simulation_evidence_events ORDER BY from_sequence" \
-    > "$results/simulation-evidence.jsonl" || action_status=1
   node scripts/verify-flight-evidence.mjs "$results/actions.json" "$results/simulation-evidence.jsonl" || action_status=1
 fi
 if [[ "$action_status" == 0 ]]; then
