@@ -363,6 +363,8 @@ class Execution:
                         self.commands.event(command_id, "GOAL_ACCEPTED",
                                             {"reason": "GOAL_ACCEPTED"},
                                             "ACCEPTED")
+                        # 新しいgoalを照合してから、そのgoalのheartbeatへ切り替える。
+                        self.ros.request_runtime_probe()
                         self.results[command_id] = handle.get_result_async()
                     else:
                         self.rejections[command_id] = (

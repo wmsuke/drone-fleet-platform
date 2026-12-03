@@ -44,6 +44,7 @@ class RosClient:
         self.pending = None
         self.deadline = 0.0
         self.next_probe = 0.0
+        self.probe_requested = threading.Event()
         self.failures = 0
         self.closing_at = None
         self.configuration_pending = None
@@ -162,8 +163,9 @@ class RosClient:
                 self.failures += 1
                 self.next_probe = now + (8 if self.failures >= 3 else 1)
             return
-        if now < self.next_probe:
+        if now < self.next_probe and not self.probe_requested.is_set():
             return
+        self.probe_requested.clear()
         self.next_probe = now + 1
         if self.client.service_is_ready():
             request = GetRuntimeState.Request()
@@ -228,6 +230,9 @@ class RosClient:
     def runtime_probe_serial(self):
         with self.guard:
             return self.last_response
+
+    def request_runtime_probe(self):
+        self.probe_requested.set()
 
     def permit_heartbeat(self, owner_id, state):
         with self.guard:
