@@ -85,4 +85,17 @@ fi
 "${compose[@]}" exec -T flight-sim touch /tmp/flight-results/stop || action_status=1
 wait "$action_process" || action_status=1
 "${compose[@]}" cp flight-sim:/tmp/flight-results "$results/action-world" || action_status=1
-exit "$action_status"
+if [[ "$action_status" != 0 ]]; then exit "$action_status"; fi
+
+# Task’s evaluation boundary and the direct-command reset scenario use separate worlds.
+"${compose[@]}" exec -T flight-sim mv /tmp/flight-results /tmp/flight-results-actions
+"${compose[@]}" exec -T flight-sim bash -c \
+  'source /opt/ros/jazzy/setup.bash && source /opt/flight-ros/install/setup.bash && exec python3 /opt/flight/smoke.py --fleet-device gazebo-x3 --with-battery --serve' \
+  > "$results/task-world.log" 2>&1 &
+task_process=$!
+task_status=0
+node scripts/verify-flight-actions.mjs "$API_PORT" --task > "$results/task.json" 2> "$results/task.log" || task_status=$?
+"${compose[@]}" exec -T flight-sim touch /tmp/flight-results/stop || task_status=1
+wait "$task_process" || task_status=1
+"${compose[@]}" cp flight-sim:/tmp/flight-results "$results/task-world" || task_status=1
+exit "$task_status"

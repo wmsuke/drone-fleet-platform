@@ -115,6 +115,61 @@ async function stopped(id, state) {
   }
 }
 
+async function verifyTask() {
+  const taskKey = randomUUID();
+  const taskRequest = {
+    schemaVersion: 1,
+    type: "RETURN_HOME",
+    deviceId: "gazebo-x3",
+  };
+  const acceptTask = () =>
+    request("/tasks", taskRequest, { "Idempotency-Key": taskKey });
+  let acceptedTask;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await ready();
+    acceptedTask = await acceptTask();
+    if (!isRosReadinessRejection(acceptedTask)) break;
+    await setTimeout(1000);
+  }
+  assert.equal(acceptedTask.status, 202, JSON.stringify(acceptedTask));
+  const { taskId, attempts, status, outcome } = acceptedTask.body;
+  assert.equal(status, "QUEUED");
+  assert.equal(outcome, null);
+  assert.equal(attempts.length, 1);
+  assert.equal(attempts[0].status, "PREPARED");
+  const replay = await acceptTask();
+  assert.equal(replay.status, 202);
+  assert.equal(replay.body.taskId, taskId);
+  assert.equal(replay.body.attempts[0].attemptId, attempts[0].attemptId);
+  const blocked = await request(`${device}/commands`, { type: "RETURN_HOME" });
+  assert.equal(blocked.status, 409);
+  assert.equal(blocked.body.error, "DEVICE_RESERVED_FOR_TASK");
+  const task = await until("Task awaiting evaluation", async () => {
+    const response = await request(`/tasks/${taskId}`);
+    assert.notEqual(
+      response.body.status,
+      "WAITING_FOR_HUMAN",
+      JSON.stringify(response),
+    );
+    return (
+      response.status === 200 &&
+      response.body.status === "EVALUATING" &&
+      response.body
+    );
+  });
+  assert.equal(task.outcome, null);
+  assert.equal(task.attempts.length, 1);
+  const taskExecution = await execution(attempts[0].commandId);
+  assert.equal(taskExecution.command.executionStatus, "SUCCEEDED");
+  assert.equal(task.attempts[0].goalId, taskExecution.target.goalId);
+  return task;
+}
+
+if (process.argv[3] === "--task") {
+  process.stdout.write(JSON.stringify(await verifyTask(), null, 2) + "\n");
+  process.exit(0);
+}
+
 const cancelledId = await start();
 await until(
   "first goal running",
@@ -170,52 +225,6 @@ assert(
     );
   }),
 );
-const taskKey = randomUUID();
-const taskRequest = {
-  schemaVersion: 1,
-  type: "RETURN_HOME",
-  deviceId: "gazebo-x3",
-};
-const acceptTask = () =>
-  request("/tasks", taskRequest, { "Idempotency-Key": taskKey });
-let acceptedTask;
-for (let attempt = 0; attempt < 3; attempt++) {
-  await ready();
-  acceptedTask = await acceptTask();
-  if (!isRosReadinessRejection(acceptedTask)) break;
-  await setTimeout(1000);
-}
-assert.equal(acceptedTask.status, 202, JSON.stringify(acceptedTask));
-const { taskId, attempts, status, outcome } = acceptedTask.body;
-assert.equal(status, "QUEUED");
-assert.equal(outcome, null);
-assert.equal(attempts.length, 1);
-assert.equal(attempts[0].status, "PREPARED");
-const replay = await acceptTask();
-assert.equal(replay.status, 202);
-assert.equal(replay.body.taskId, taskId);
-assert.equal(replay.body.attempts[0].attemptId, attempts[0].attemptId);
-const blocked = await request(`${device}/commands`, { type: "RETURN_HOME" });
-assert.equal(blocked.status, 409);
-assert.equal(blocked.body.error, "DEVICE_RESERVED_FOR_TASK");
-const task = await until("Task awaiting evaluation", async () => {
-  const response = await request(`/tasks/${taskId}`);
-  assert.notEqual(
-    response.body.status,
-    "WAITING_FOR_HUMAN",
-    JSON.stringify(response),
-  );
-  return (
-    response.status === 200 &&
-    response.body.status === "EVALUATING" &&
-    response.body
-  );
-});
-assert.equal(task.outcome, null);
-assert.equal(task.attempts.length, 1);
-const taskExecution = await execution(attempts[0].commandId);
-assert.equal(taskExecution.command.executionStatus, "SUCCEEDED");
-assert.equal(task.attempts[0].goalId, taskExecution.target.goalId);
 process.stdout.write(
-  JSON.stringify({ cancelled, returned, refusal, task }, null, 2) + "\n",
+  JSON.stringify({ cancelled, returned, refusal }, null, 2) + "\n",
 );
