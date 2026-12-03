@@ -446,37 +446,33 @@ describe.skipIf(!enabled)("Task admission with PostgreSQL", () => {
     const createdAt = new Date(f.clock.value.getTime() - 10_000);
     const expiresAt = new Date(createdAt.getTime() + 30_000);
     const topic = createCommandsTopic(f.deviceId);
-    await db
-      .insert(commands)
-      .values({
+    await db.insert(commands).values({
+      commandId,
+      deviceId: f.deviceId,
+      type: "RETURN_HOME",
+      status: "FAILED",
+      createdAt,
+      expiresAt,
+    });
+    await db.insert(commandOutbox).values({
+      commandId,
+      topic,
+      createdAt,
+      expiresAt,
+      nextAttemptAt: f.clock.value,
+      state: "FAILED",
+      attempts: 3,
+      failures: 3,
+      publishedAt: null,
+      payload: JSON.stringify({
+        schemaVersion: 2,
         commandId,
         deviceId: f.deviceId,
         type: "RETURN_HOME",
-        status: "FAILED",
-        createdAt,
-        expiresAt,
-      });
-    await db
-      .insert(commandOutbox)
-      .values({
-        commandId,
-        topic,
-        createdAt,
-        expiresAt,
-        nextAttemptAt: f.clock.value,
-        state: "FAILED",
-        attempts: 3,
-        failures: 3,
-        publishedAt: null,
-        payload: JSON.stringify({
-          schemaVersion: 2,
-          commandId,
-          deviceId: f.deviceId,
-          type: "RETURN_HOME",
-          timestamp: createdAt.toISOString(),
-          expiresAt: expiresAt.toISOString(),
-        }),
-      });
+        timestamp: createdAt.toISOString(),
+        expiresAt: expiresAt.toISOString(),
+      }),
+    });
     const key = randomUUID();
     const refused = await f.post(key);
     expect(refused.statusCode).toBe(409);
