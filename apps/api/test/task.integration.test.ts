@@ -39,6 +39,7 @@ import {
 import {
   bridgeConfigurationEventSchema,
   bridgeHealthEventSchema,
+  createCommandsTopic,
 } from "@drone-fleet/protocol";
 import { report } from "../../../packages/protocol/test/fixtures/bridge.mjs";
 import { healthMessage } from "../../../packages/protocol/test/fixtures/bridge-health.mjs";
@@ -123,19 +124,22 @@ describe.skipIf(!enabled)("Task admission with PostgreSQL", () => {
     const now = () => clock.value;
     const repo = createTaskRepository(db, now);
     const command = createCommandRepository(db);
-    const api = buildApi(
-      createDeviceRepository(db),
-      createCommandService(command, randomUUID, now),
-      {
-        taskRepository: repo,
-        auditDatabase: db,
-        fleetOperationRepository: createFleetOperationRepository(db),
-        deploymentRepository: createDeploymentRepository(db, {
-          directory: "/unused",
-          trustStorePath: "/unused",
-        }),
-      },
-    );
+    const openApi = (taskAdmissionEnabled?: boolean) =>
+      buildApi(
+        createDeviceRepository(db),
+        createCommandService(command, randomUUID, now),
+        {
+          taskRepository: repo,
+          taskAdmissionEnabled,
+          auditDatabase: db,
+          fleetOperationRepository: createFleetOperationRepository(db),
+          deploymentRepository: createDeploymentRepository(db, {
+            directory: "/unused",
+            trustStorePath: "/unused",
+          }),
+        },
+      );
+    const api = openApi(true);
     apps.push(api);
     const raw = report(bridgeDigest, deviceId);
     const definition = {
@@ -244,7 +248,17 @@ describe.skipIf(!enabled)("Task admission with PostgreSQL", () => {
         headers: { "Idempotency-Key": key },
         payload: payload as object,
       });
-    return { api, repo, request, post, clock, refresh, deviceId, command };
+    return {
+      api,
+      openApi,
+      repo,
+      request,
+      post,
+      clock,
+      refresh,
+      deviceId,
+      command,
+    };
   }
 
   it("accepts parallel replay once and returns immutable definition and attempt history", async () => {
@@ -426,6 +440,68 @@ describe.skipIf(!enabled)("Task admission with PostgreSQL", () => {
     ).toHaveLength(1);
   });
 
+  it("holds the delivery window for a failed legacy command with unconfirmed delivery", async () => {
+    const f = await fixture();
+    const commandId = randomUUID();
+    const createdAt = new Date(f.clock.value.getTime() - 10_000);
+    const expiresAt = new Date(createdAt.getTime() + 30_000);
+    const topic = createCommandsTopic(f.deviceId);
+    await db
+      .insert(commands)
+      .values({
+        commandId,
+        deviceId: f.deviceId,
+        type: "RETURN_HOME",
+        status: "FAILED",
+        createdAt,
+        expiresAt,
+      });
+    await db
+      .insert(commandOutbox)
+      .values({
+        commandId,
+        topic,
+        createdAt,
+        expiresAt,
+        nextAttemptAt: f.clock.value,
+        state: "FAILED",
+        attempts: 3,
+        failures: 3,
+        publishedAt: null,
+        payload: JSON.stringify({
+          schemaVersion: 2,
+          commandId,
+          deviceId: f.deviceId,
+          type: "RETURN_HOME",
+          timestamp: createdAt.toISOString(),
+          expiresAt: expiresAt.toISOString(),
+        }),
+      });
+    const key = randomUUID();
+    const refused = await f.post(key);
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json()).toEqual({ error: "DEVICE_RESERVED_FOR_COMMAND" });
+    expect(
+      await db.select().from(tasks).where(eq(tasks.deviceId, f.deviceId)),
+    ).toHaveLength(0);
+    expect(
+      await db
+        .select()
+        .from(taskReservations)
+        .where(eq(taskReservations.deviceId, f.deviceId)),
+    ).toHaveLength(0);
+    const deliveries = await db
+      .select({ commandId: commandOutbox.commandId })
+      .from(commandOutbox)
+      .where(eq(commandOutbox.topic, topic));
+    expect(deliveries).toEqual([{ commandId }]);
+    f.clock.value = expiresAt;
+    await f.refresh();
+    const accepted = await f.post(key);
+    expect(accepted.statusCode, accepted.body).toBe(202);
+    expect(accepted.json().attempts[0].commandId).not.toBe(commandId);
+  });
+
   it("tracks the original goal and sends a ROS result to evaluation without releasing the Task", async () => {
     const f = await fixture();
     const task = (await f.post()).json();
@@ -467,6 +543,84 @@ describe.skipIf(!enabled)("Task admission with PostgreSQL", () => {
     expect((await f.post()).json()).toEqual({
       error: "DEVICE_RESERVED_FOR_TASK",
     });
+  });
+
+  it("disables new Task admission while preserving reads, reconciliation and reservation checks", async () => {
+    const f = await fixture();
+    const disabled = f.openApi();
+    apps.push(disabled);
+    const request = {
+      method: "POST" as const,
+      url: "/tasks",
+      headers: { "Idempotency-Key": randomUUID() },
+      payload: f.request,
+    };
+    const refused = await disabled.inject(request);
+    expect(refused.statusCode).toBe(503);
+    expect(refused.json()).toEqual({ error: "TASK_ADMISSION_DISABLED" });
+    expect(
+      await db.select().from(tasks).where(eq(tasks.deviceId, f.deviceId)),
+    ).toHaveLength(0);
+
+    const accepted = await f.api.inject(request);
+    expect(accepted.statusCode).toBe(202);
+    const task = accepted.json();
+    const [{ commandId }] = task.attempts;
+    await db
+      .update(rosCommandTargets)
+      .set({ goalId: randomUUID(), stopConfirmed: true })
+      .where(eq(rosCommandTargets.commandId, commandId));
+    await db
+      .update(commands)
+      .set({
+        executionStatus: "SUCCEEDED",
+        executionStartedAt: f.clock.value,
+        executionStartedReceivedAt: f.clock.value,
+        executionResultAt: f.clock.value,
+        executionResultReceivedAt: f.clock.value,
+      })
+      .where(eq(commands.commandId, commandId));
+    await f.repo.reconcile();
+    expect((await disabled.inject(request)).statusCode).toBe(503);
+    const read = await disabled.inject({
+      method: "GET",
+      url: `/tasks/${task.taskId}`,
+    });
+    expect(read.json()).toMatchObject({
+      taskId: task.taskId,
+      status: "EVALUATING",
+      outcome: null,
+    });
+    const ordinary = await disabled.inject({
+      method: "POST",
+      url: `/devices/${f.deviceId}/commands`,
+      payload: { type: "RETURN_HOME" },
+    });
+    const deployment = await disabled.inject({
+      method: "POST",
+      url: "/deployments",
+      headers: { "Idempotency-Key": randomUUID() },
+      payload: { releaseId: randomUUID(), deviceIds: [f.deviceId] },
+    });
+    expect([ordinary.statusCode, deployment.statusCode]).toEqual([409, 409]);
+    expect([ordinary.json().error, deployment.json().error]).toEqual(
+      Array(2).fill("DEVICE_RESERVED_FOR_TASK"),
+    );
+    f.clock.value = new Date(task.deadline);
+    await f.repo.reconcile();
+    expect(
+      (
+        await disabled.inject({ method: "GET", url: `/tasks/${task.taskId}` })
+      ).json(),
+    ).toMatchObject({ status: "WAITING_FOR_HUMAN", outcome: "UNCERTAIN" });
+    expect(
+      (
+        await db
+          .select()
+          .from(taskReservations)
+          .where(eq(taskReservations.deviceId, f.deviceId))
+      )[0]?.taskId,
+    ).toBe(task.taskId);
   });
 
   it("rolls back the entire transaction on a failure writing the acceptance audit", async () => {

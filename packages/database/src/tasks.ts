@@ -151,7 +151,7 @@ export function createTaskRepository(db: Database, now = () => new Date()) {
           "gazebo_x3"
         )
           throw new TaskAdmissionError(409, "TASK_CAPABILITY_UNSUPPORTED");
-        // A command queued before the device registered as ROS still owns its delivery window.
+        // Publish failures do not prove non-delivery before the command expires.
         const [legacy] = await tx
           .select({ id: commands.commandId })
           .from(commands)
@@ -163,7 +163,6 @@ export function createTaskRepository(db: Database, now = () => new Date()) {
             and(
               eq(commands.deviceId, deviceId),
               sql`${rosCommandTargets.commandId} IS NULL AND ${commands.expiresAt} > ${createdAt.toISOString()}::timestamptz`,
-              inArray(commands.status, ["PENDING", "SENT", "ACKNOWLEDGED"]),
             ),
           )
           .limit(1);

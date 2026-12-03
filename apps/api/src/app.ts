@@ -46,6 +46,7 @@ export function buildApi(
   commandService: CommandService,
   options: {
     taskRepository?: ReturnType<typeof createTaskRepository>;
+    taskAdmissionEnabled?: boolean;
     bridgeRepository?: BridgeRepository;
     dashboardOrigin?: string | null;
     releases?: ReleaseOptions;
@@ -59,7 +60,12 @@ export function buildApi(
   } = {},
 ): FastifyInstance {
   const app = Fastify();
-  if (options.taskRepository) registerTaskRoutes(app, options.taskRepository);
+  if (options.taskRepository)
+    registerTaskRoutes(
+      app,
+      options.taskRepository,
+      options.taskAdmissionEnabled === true,
+    );
   if (options.bridgeRepository) {
     registerBridgeRoutes(app, options.bridgeRepository);
     registerRosCancelRoutes(app, options.bridgeRepository.cancellations);

@@ -79,6 +79,7 @@ async function main(): Promise<void> {
   const app = buildApi(createDeviceRepository(db), commandService, {
     bridgeRepository,
     taskRepository,
+    taskAdmissionEnabled: process.env.TASK_ADMISSION_ENABLED === "true",
     ...(process.env.OTA_RELEASE_DIR && process.env.OTA_TRUST_STORE_PATH
       ? {
           deploymentRepository: createDeploymentRepository(db, {

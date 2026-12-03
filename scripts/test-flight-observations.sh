@@ -6,6 +6,7 @@ project="flight-observations-$$"
 export FLIGHT_SIM_IMAGE="$project:sim"
 export ROS_BRIDGE_IMAGE="$project:bridge"
 export API_PORT="${FLIGHT_OBSERVATIONS_API_PORT:-31222}"
+export TASK_ADMISSION_ENABLED=true
 results=$(mktemp -d "${TMPDIR:-/tmp}/flight-observations.XXXXXXXX")
 compose=(docker compose -p "$project" -f compose.yaml -f compose.flight-observations.yaml)
 echo "Results: $results"

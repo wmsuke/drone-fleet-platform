@@ -11,8 +11,14 @@ import { z } from "zod";
 export function registerTaskRoutes(
   app: FastifyInstance,
   repository: ReturnType<typeof createTaskRepository>,
+  admissionEnabled: boolean,
 ) {
   app.post("/tasks", async (request, reply) => {
+    if (!admissionEnabled) {
+      const context = auditContext.getStore();
+      if (context) context.rejectionReason = "TASK_ADMISSION_DISABLED";
+      return reply.code(503).send({ error: "TASK_ADMISSION_DISABLED" });
+    }
     const body = taskRequestSchema.safeParse(request.body);
     const key = taskIdSchema.safeParse(request.headers["idempotency-key"]);
     if (!body.success || !key.success)
