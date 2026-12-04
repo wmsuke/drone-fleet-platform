@@ -85,8 +85,11 @@ export function createCommandOutbox(
             status: string;
             state: string;
             next_attempt_at: Date;
+            task_device_id: string | null;
           }[]
-        >`SELECT o.*, c.status FROM command_outbox o JOIN commands c USING(command_id) WHERE o.command_id=${candidate.command_id}`;
+        >`SELECT o.*, c.status, CASE WHEN a.attempt_id IS NOT NULL THEN c.device_id END AS task_device_id
+          FROM command_outbox o JOIN commands c USING(command_id)
+          LEFT JOIN task_attempts a USING(command_id) WHERE o.command_id=${candidate.command_id}`;
         const row = rows[0];
         if (row) {
           row.expires_at = new Date(row.expires_at);
@@ -126,16 +129,31 @@ export function createCommandOutbox(
           Math.min(row.expires_at.getTime(), at.getTime() + delay),
         );
         // 試行を送信前にcommitする。クラッシュで送信済みの可能性を消さない。
-        const claimed =
-          await sql`UPDATE command_outbox o SET attempts=attempts+1, next_attempt_at=${next.toISOString()}, updated_at=${at.toISOString()} FROM commands c WHERE o.command_id=c.command_id AND o.command_id=${candidate.command_id} AND c.status IN ('PENDING','SENT') AND o.expires_at > ${now().toISOString()}
+        let claimed = false;
+        const claim = async (tx: typeof sql) => {
+          // Taskの予約・構成確認と送信試行の記録は機体行で直列化する。
+          if (row.task_device_id)
+            await tx`SELECT device_id FROM devices WHERE device_id=${row.task_device_id} FOR UPDATE`;
+          const claimAt = now().toISOString();
+          const updated =
+            await tx`UPDATE command_outbox o SET attempts=attempts+1, next_attempt_at=${next.toISOString()}, updated_at=${claimAt} FROM commands c WHERE o.command_id=c.command_id AND o.command_id=${candidate.command_id} AND c.status IN ('PENDING','SENT') AND o.expires_at > ${claimAt}
             AND NOT EXISTS (
               SELECT 1 FROM task_attempts a
               WHERE a.command_id=o.command_id AND NOT EXISTS (
-                SELECT 1 FROM task_reservations r WHERE r.device_id=c.device_id AND r.task_id=a.task_id
+                SELECT 1 FROM task_reservations r
+                JOIN ros_command_targets target ON target.command_id=a.command_id
+                JOIN task_execution_contexts context ON context.attempt_id=a.attempt_id
+                WHERE r.device_id=c.device_id AND r.task_id=a.task_id
                   AND r.reservation_id=a.reservation_id AND r.fence=a.reservation_fence
+                  AND NOT target.conflicted
+                  AND task_configuration_current(c.device_id, target.configuration_id, ${claimAt}::timestamptz)
               )
             ) RETURNING o.command_id`;
-        if (claimed.length === 0) continue;
+          claimed = updated.length !== 0;
+        };
+        if (row.task_device_id) await transaction(claim);
+        else await claim(sql);
+        if (!claimed) continue;
         let success = false;
         try {
           await publish(row.topic, row.payload, row.expires_at);

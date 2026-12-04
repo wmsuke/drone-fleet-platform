@@ -121,7 +121,7 @@ function CancelControl({
     execution.target.goalId !== null &&
     ["NOT_REPORTED", "RUNNING"].includes(execution.command.executionStatus) &&
     component.status === "KNOWN" &&
-    ["0.4.0", "0.5.0"].includes(component.version);
+    ["0.4.0", "0.5.0", "0.6.0"].includes(component.version);
   if (cancellation)
     return (
       <section aria-label="中断と介入履歴">

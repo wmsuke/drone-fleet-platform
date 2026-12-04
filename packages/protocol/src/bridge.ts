@@ -21,12 +21,13 @@ const unused = z
     reason: z.literal("NOT_USED"),
   })
   .strict();
+export const bridgeAiSchema = z.discriminatedUnion("status", [unused, unknown]);
 const component = z.discriminatedUnion("status", [
   z
     .object({
       status: z.literal("KNOWN"),
       id,
-      version: z.enum(["0.2.0", "0.3.0", "0.4.0", "0.5.0"]),
+      version: z.enum(["0.2.0", "0.3.0", "0.4.0", "0.5.0", "0.6.0"]),
       releaseDigest: digest,
     })
     .strict(),
@@ -110,6 +111,22 @@ const policy = z.discriminatedUnion("status", [
   unknown,
   unused,
 ]);
+const simulationRuntimeSchema = z
+  .object({
+    packages: digest,
+    world: digest,
+    adapter: digest,
+    controller: digest,
+    contact: digest,
+    evidence: digest,
+    observations: digest,
+    modelArchive: digest,
+    physicsStepUs: z.literal(1000),
+    seed: z.literal(42),
+    scenario: z.literal("return-home"),
+    clockEpoch: z.literal(0),
+  })
+  .strict();
 export const adapterConfigurationSchema = z
   .object({
     deviceId: messageBaseSchema.shape.deviceId,
@@ -120,7 +137,7 @@ export const adapterConfigurationSchema = z
     profile: z.object({ digest, definition: capabilityProfileSchema }).strict(),
     adapter: z.discriminatedUnion("status", [
       component.options[0].extend({
-        version: z.enum(["0.2.0", "0.3.0", "0.4.0", "0.5.0", "1.0.0"]),
+        version: z.enum(["0.2.0", "0.3.0", "0.4.0", "0.5.0", "1.0.0", "1.1.0"]),
       }),
       unknown,
     ]),
@@ -139,7 +156,8 @@ export const adapterConfigurationSchema = z
     ]),
     operatingPolicy: policy,
     safetyConfig: policy,
-    ai: unused,
+    ai: bridgeAiSchema,
+    simulation: simulationRuntimeSchema.optional(),
   })
   .strict();
 export const bridgeConfigurationSchema = adapterConfigurationSchema
@@ -164,6 +182,8 @@ export const bridgeConfigurationEventSchema = z.discriminatedUnion(
   [
     bridgeConfigurationEventBase.extend({
       configuration: bridgeConfigurationSchema.extend({
+        ai: unused,
+        simulation: z.never().optional(),
         profile: bridgeConfigurationSchema.shape.profile.extend({
           definition: z.union(capabilityProfileSchema.options.slice(0, 2)),
         }),

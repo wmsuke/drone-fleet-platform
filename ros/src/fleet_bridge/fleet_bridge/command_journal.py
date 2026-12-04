@@ -119,9 +119,9 @@ class CommandJournal:
         compatible_adapter = (
             (profile["version"] == "1.1.0" and adapter["version"] in ("0.3.0", "0.4.0"))
             or (profile["version"] == "1.2.0" and adapter["id"] == "gazebo-x3"
-                and adapter["version"] == "1.0.0")
+                and adapter["version"] in ("1.0.0", "1.1.0"))
         )
-        if (configuration["bridge"]["version"] not in ("0.3.0", "0.4.0", "0.5.0")
+        if (configuration["bridge"]["version"] not in ("0.3.0", "0.4.0", "0.5.0", "0.6.0")
                 or not compatible_adapter):
             raise JournalError("CAPABILITY_UPGRADE_REQUIRED")
         expected = {"command": "RETURN_HOME",

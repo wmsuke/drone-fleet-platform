@@ -79,7 +79,7 @@ MQTTは`fleet/v1/devices/{deviceId}/`配下、ROS経路はすべてQoS 1・retai
 
 ## 5. version・更新・保証の境界
 
-現在のBridgeは0.5.0、Adapter/interfacesは0.4.0、Capability Profileは1.1.0、SQLite schemaは7。v0.6.0という呼称からこれらを推測せず、`bridge-configuration`のreportedとcommandに固定されたsnapshotを読む。desiredは配信/適用/実行証明ではない。実package version・source digest・ROS環境manifest、policyと安全設定を保存するが、自己申告と信頼した実装の境界があり暗号学的な実行証明ではない。AIは未使用、費用・人間の対応終了/所要時間は未報告nullで、0や架空のversionを作らない。
+Phase 6のBridgeは0.5.0（#224以降は0.6.0）、参照Adapter/interfacesは0.4.0、Capability Profileは1.1.0、SQLite schemaは7。v0.6.0という呼称からこれらを推測せず、`bridge-configuration`のreportedとcommandに固定されたsnapshotを読む。desiredは配信/適用/実行証明ではない。実package version・source digest・ROS環境manifest、policyと安全設定を保存するが、自己申告と信頼した実装の境界があり暗号学的な実行証明ではない。AIは未使用、費用・人間の対応終了/所要時間は未報告nullで、0や架空のversionを作らない。
 
 更新はROS command受付停止→旧ingestor停止→DB migration（ROSは0021〜0025。既存migrationも順に適用する）→protocol/ingestor/API/worker→interfaces/AdapterとBridge→新鮮な報告/観測/health照合→受付再開とする。既存journal/UUIDを保持し、未停止・不確定な実行を更新で消さない。通常simulatorのcommand v2/ACK v3、旧telemetry、opt-in OTAは維持する。Bridge自体を既存simulator OTAで更新する機能やDB downgradeは提供しない。
 

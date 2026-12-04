@@ -79,6 +79,7 @@ export {
   taskAttempts,
   taskEvents,
   taskEvaluations,
+  taskExecutionContexts,
   taskRecoveries,
   taskInterventions,
   taskReservations,

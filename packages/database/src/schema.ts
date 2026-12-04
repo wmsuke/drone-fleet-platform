@@ -473,15 +473,19 @@ export const bridgeConfigurationHeads = pgTable("bridge_configuration_heads", {
     .notNull()
     .default(0),
 });
-export const bridgeConflicts = pgTable("bridge_conflicts", {
-  id: bigserial("id", { mode: "number" }).primaryKey(),
-  eventId: uuid("event_id").notNull(),
-  payloadHash: varchar("payload_hash", { length: 64 }).notNull(),
-  receivedAt: timestamp("received_at", {
-    withTimezone: true,
-    mode: "date",
-  }).notNull(),
-});
+export const bridgeConflicts = pgTable(
+  "bridge_conflicts",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    eventId: uuid("event_id").notNull(),
+    payloadHash: varchar("payload_hash", { length: 64 }).notNull(),
+    receivedAt: timestamp("received_at", {
+      withTimezone: true,
+      mode: "date",
+    }).notNull(),
+  },
+  (t) => [index("bridge_conflicts_event_idx").on(t.eventId)],
+);
 export const bridgeCommandConfigurations = pgTable(
   "bridge_command_configurations",
   {
@@ -501,6 +505,9 @@ export const bridgeCommandConfigurations = pgTable(
       withTimezone: true,
       mode: "date",
     }).notNull(),
+    startEventId: uuid("start_event_id").references(
+      (): AnyPgColumn => bridgeActionEvents.eventId,
+    ),
     stopConfirmed: boolean("stop_confirmed").notNull().default(false),
   },
 );
@@ -1592,6 +1599,26 @@ export const taskEvents = pgTable(
   (t) => [uniqueIndex("task_event_revision_idx").on(t.taskId, t.revision)],
 );
 
+export const taskExecutionContexts = pgTable(
+  "task_execution_contexts",
+  {
+    executionContextId: uuid("execution_context_id").primaryKey(),
+    attemptId: uuid("attempt_id")
+      .notNull()
+      .unique()
+      .references(() => taskAttempts.attemptId),
+    desired: jsonb("desired")
+      .$type<import("@drone-fleet/protocol").TaskDesiredConfiguration>()
+      .notNull(),
+  },
+  (t) => [
+    uniqueIndex("task_context_attempt_scope_idx").on(
+      t.attemptId,
+      t.executionContextId,
+    ),
+  ],
+);
+
 export const taskEvaluations = pgTable(
   "task_evaluations",
   {
@@ -1599,6 +1626,7 @@ export const taskEvaluations = pgTable(
     attemptId: uuid("attempt_id")
       .notNull()
       .references(() => taskAttempts.attemptId),
+    executionContextId: uuid("execution_context_id").notNull(),
     evaluationKey: varchar("evaluation_key", { length: 64 }).notNull(),
     supersedes: uuid("supersedes").references(
       (): AnyPgColumn => taskEvaluations.evaluationId,
@@ -1613,6 +1641,23 @@ export const taskEvaluations = pgTable(
   },
   (t) => [
     uniqueIndex("task_evaluation_key_idx").on(t.attemptId, t.evaluationKey),
+    uniqueIndex("task_evaluation_attempt_scope_idx").on(
+      t.attemptId,
+      t.evaluationId,
+    ),
+    foreignKey({
+      name: "task_evaluation_context_scope_fk",
+      columns: [t.attemptId, t.executionContextId],
+      foreignColumns: [
+        taskExecutionContexts.attemptId,
+        taskExecutionContexts.executionContextId,
+      ],
+    }),
+    foreignKey({
+      name: "task_evaluation_supersedes_scope_fk",
+      columns: [t.attemptId, t.supersedes],
+      foreignColumns: [t.attemptId, t.evaluationId],
+    }),
   ],
 );
 
