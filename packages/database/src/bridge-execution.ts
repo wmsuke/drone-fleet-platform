@@ -198,7 +198,10 @@ export async function bindExecution(
         id: bridgeReports.eventId,
         disposition: bridgeReports.disposition,
         configurationId: sql<string>`${bridgeReports.message}->>'configurationId'`,
-        conflicted: sql<boolean>`EXISTS (SELECT 1 FROM ${conflicts} WHERE ${conflicts.eventId} = ${bridgeReports.eventId})`,
+        conflicted: sql<boolean>`EXISTS (
+          SELECT 1 FROM ${conflicts} AS conflict
+          WHERE conflict.event_id = bridge_reports.event_id
+        )`,
       })
       .from(bridgeReports)
       .where(

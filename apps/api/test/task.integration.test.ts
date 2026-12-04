@@ -332,6 +332,14 @@ describe.skipIf(!enabled)("Task admission with PostgreSQL", () => {
 
     f.clock.value = new Date(f.clock.value.getTime() + 4000);
     const freshReport = await f.refresh();
+    const other = await fixture();
+    const otherReport = await other.refresh();
+    expect(
+      await other.bridge.save(
+        { ...otherReport, sessionId: randomUUID() },
+        other.clock.value,
+      ),
+    ).toBeNull();
     const startedAt = f.clock.value.toISOString();
     const evidence = bridgeActionEventSchema.parse({
       schemaVersion: 1,
@@ -352,6 +360,11 @@ describe.skipIf(!enabled)("Task admission with PostgreSQL", () => {
     });
     await f.bridge.save(evidence, f.clock.value);
     await f.bridge.save(evidence, f.clock.value);
+    const stored = await f.bridge.executionState(attempt.commandId);
+    expect(
+      stored?.events[0]?.disposition,
+      JSON.stringify(stored?.events[0]),
+    ).toBe("APPLIED");
     await f.repo.reconcile();
     const running = (
       await f.api.inject({ url: `/tasks/${task.taskId}` })
@@ -384,7 +397,7 @@ describe.skipIf(!enabled)("Task admission with PostgreSQL", () => {
       predicates: { stopped: "UNKNOWN" as const },
       evaluatedAt: f.clock.value,
     };
-    const other = await fixture();
+    await other.refresh();
     const otherTask = (await other.post()).json();
     await expect(
       db.insert(taskEvaluations).values({
