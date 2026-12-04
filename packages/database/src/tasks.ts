@@ -89,6 +89,9 @@ function history(tx: Pick<Database, "select">, taskId: string) {
         resultDeadline: taskAttempts.resultDeadline,
         deliveryStatus: commands.status,
         executionStatus: commands.executionStatus,
+        configurationReportConflictEventIds: sql<
+          string[]
+        >`task_configuration_conflict_event_ids(${taskAttempts.commandId})`,
       },
       context: taskExecutionContexts,
       configuration: bridgeConfigurations.snapshot,
@@ -420,6 +423,9 @@ async function reconcileTask(
       cmd: commands,
       delivery: commandOutbox,
       target: rosCommandTargets,
+      configurationReportConflictEventIds: sql<
+        string[]
+      >`task_configuration_conflict_event_ids(${rosCommandTargets.commandId})`,
     })
     .from(commands)
     .innerJoin(commandOutbox, eq(commandOutbox.commandId, commands.commandId))
@@ -431,6 +437,8 @@ async function reconcileTask(
   if (!row) return;
   const at = now();
   const execution = row.cmd.executionStatus;
+  const configurationConflict =
+    row.configurationReportConflictEventIds.length > 0;
   const unsent =
     row.delivery.attempts === 0 &&
     !row.delivery.publishedAt &&
@@ -438,6 +446,7 @@ async function reconcileTask(
     !row.target.goalId &&
     !row.target.acceptedAt &&
     !row.target.conflicted &&
+    !configurationConflict &&
     execution === "NOT_REPORTED" &&
     ["PENDING", "EXPIRED"].includes(row.cmd.status);
   let status = task.status,
@@ -466,6 +475,7 @@ async function reconcileTask(
       .set({ taskId: null })
       .where(ownsReservation);
   } else if (
+    configurationConflict ||
     row.target.conflicted ||
     execution === "UNCERTAIN" ||
     at >= task.deadline ||
@@ -475,11 +485,13 @@ async function reconcileTask(
     status = "WAITING_FOR_HUMAN";
     outcome = "UNCERTAIN";
     attemptStatus = "UNCERTAIN";
-    reason = row.target.conflicted
-      ? "EVIDENCE_CONFLICT"
-      : execution === "UNCERTAIN"
-        ? execution
-        : "DEADLINE_UNRESOLVED";
+    reason = configurationConflict
+      ? "CONFIGURATION_REPORT_CONFLICT"
+      : row.target.conflicted
+        ? "EVIDENCE_CONFLICT"
+        : execution === "UNCERTAIN"
+          ? execution
+          : "DEADLINE_UNRESOLVED";
   } else if (
     ["SUCCEEDED", "FAILED", "CANCELLED", "REJECTED"].includes(execution)
   ) {
@@ -509,7 +521,15 @@ async function reconcileTask(
     revision,
     "STATE_CHANGED",
     at,
-    { status, attemptStatus, reason },
+    {
+      status,
+      attemptStatus,
+      reason,
+      ...(configurationConflict && {
+        configurationReportConflictEventIds:
+          row.configurationReportConflictEventIds,
+      }),
+    },
   );
   await appendAudit(tx, {
     action: "task.state_changed",

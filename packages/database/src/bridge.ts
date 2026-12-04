@@ -187,11 +187,6 @@ export function createBridgeRepository(db: Database) {
         if (old) {
           if (old.payloadHash !== payloadHash) {
             await tx
-              .select({ deviceId: devices.deviceId })
-              .from(devices)
-              .where(eq(devices.deviceId, old.deviceId))
-              .for("update");
-            await tx
               .insert(conflicts)
               .values({ eventId: message.eventId, payloadHash, receivedAt });
             return null;

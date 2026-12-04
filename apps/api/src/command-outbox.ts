@@ -145,6 +145,7 @@ export function createCommandOutbox(
                 JOIN task_execution_contexts context ON context.attempt_id=a.attempt_id
                 WHERE r.device_id=c.device_id AND r.task_id=a.task_id
                   AND r.reservation_id=a.reservation_id AND r.fence=a.reservation_fence
+                  AND NOT target.conflicted
                   AND task_configuration_current(c.device_id, target.configuration_id, ${claimAt}::timestamptz)
               )
             ) RETURNING o.command_id`;

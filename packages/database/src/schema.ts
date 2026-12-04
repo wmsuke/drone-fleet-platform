@@ -473,15 +473,19 @@ export const bridgeConfigurationHeads = pgTable("bridge_configuration_heads", {
     .notNull()
     .default(0),
 });
-export const bridgeConflicts = pgTable("bridge_conflicts", {
-  id: bigserial("id", { mode: "number" }).primaryKey(),
-  eventId: uuid("event_id").notNull(),
-  payloadHash: varchar("payload_hash", { length: 64 }).notNull(),
-  receivedAt: timestamp("received_at", {
-    withTimezone: true,
-    mode: "date",
-  }).notNull(),
-});
+export const bridgeConflicts = pgTable(
+  "bridge_conflicts",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    eventId: uuid("event_id").notNull(),
+    payloadHash: varchar("payload_hash", { length: 64 }).notNull(),
+    receivedAt: timestamp("received_at", {
+      withTimezone: true,
+      mode: "date",
+    }).notNull(),
+  },
+  (t) => [index("bridge_conflicts_event_idx").on(t.eventId)],
+);
 export const bridgeCommandConfigurations = pgTable(
   "bridge_command_configurations",
   {

@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { eq, inArray, sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
@@ -440,6 +440,183 @@ describe.skipIf(!enabled)("Task admission with PostgreSQL", () => {
       { ...evaluation, supersedes: null, evaluatedAt: startedAt },
     ]);
   });
+
+  it.each(["before-start", "running", "evaluating"] as const)(
+    "keeps a Task reserved after a referenced report conflicts in %s",
+    async (stage) => {
+      const f = await fixture();
+      const expected = await f.refresh();
+      const task = (await f.post()).json();
+      const [attempt] = task.attempts;
+      f.clock.value = new Date(f.clock.value.getTime() + 4000);
+      const applied = await f.refresh();
+      const report = stage === "before-start" ? expected : applied;
+      const startedAt = f.clock.value.toISOString();
+      const identity = {
+        commandId: attempt.commandId,
+        deviceId: f.deviceId,
+        goalId: randomUUID(),
+        sessionId: randomUUID(),
+        journalId: f.journalId,
+        configurationId: report.configurationId,
+        serverInstanceId: f.raw.configuration.serverInstanceId,
+        startedAt,
+        timestamp: startedAt,
+      };
+      const feedback = bridgeActionEventSchema.parse({
+        ...identity,
+        schemaVersion: 1,
+        eventId: randomUUID(),
+        sequence: 99,
+        kind: "FEEDBACK",
+        reason: "FEEDBACK",
+        distanceMm: 42,
+      });
+      const frame = f.raw.configuration.namespace.slice(1) + "/map";
+      const zero = { x: 0, y: 0, z: 0 };
+      const result = bridgeActionEventSchema.parse({
+        ...identity,
+        schemaVersion: 2,
+        eventId: randomUUID(),
+        sequence: 100,
+        kind: "EXECUTION",
+        status: "SUCCEEDED",
+        reason: "HOME_REACHED",
+        result: {
+          cdr: "dW5pdA==",
+          hash: createHash("sha256").update("unit").digest("hex"),
+          rosStatus: 4,
+          started: true,
+          startedAt,
+          finishedAt: startedAt,
+          homeId: f.raw.configuration.homeId,
+          poseFrame: frame,
+          velocityFrame: frame,
+          poseMm: zero,
+          velocityMmPerSecond: zero,
+          homeDistanceMm: 0,
+          speedMmPerSecond: 0,
+          stableDurationMs: 1000,
+          observation: {
+            timeDomain: "ROS",
+            sourceNs: 10000000000,
+            worldInstanceId: identity.serverInstanceId,
+          },
+        },
+      });
+      const evaluation = {
+        evaluationId: randomUUID(),
+        attemptId: attempt.attemptId,
+        executionContextId: attempt.executionContextId,
+        evaluationKey: "a".repeat(64),
+        outcome: "NEEDS_ASSESSMENT",
+        evaluator: {},
+        evidence: {},
+        predicates: {},
+        evaluatedAt: f.clock.value,
+      };
+      if (stage !== "before-start")
+        await f.bridge.save(feedback, f.clock.value);
+      if (stage === "evaluating") {
+        await f.bridge.save(result, f.clock.value);
+        await db.insert(taskEvaluations).values(evaluation);
+      }
+      await f.repo.reconcile();
+      const before = (
+        await f.api.inject({ url: `/tasks/${task.taskId}` })
+      ).json();
+      expect(before.status).toBe(
+        {
+          "before-start": "QUEUED",
+          running: "RUNNING",
+          evaluating: "EVALUATING",
+        }[stage],
+      );
+      expect(await f.bridge.save(report, f.clock.value)).toMatchObject({
+        eventId: report.eventId,
+      });
+      // A cross-kind reuse of the report ID must also invalidate the reference.
+      const collision =
+        stage === "running"
+          ? { ...feedback, eventId: report.eventId }
+          : { ...report, sessionId: randomUUID() };
+      expect(await f.bridge.save(collision, f.clock.value)).toBeNull();
+      await f.refresh();
+      const publish = vi.fn(async () => {});
+      await createCommandOutbox(
+        database!.client,
+        publish,
+        undefined,
+        () => f.clock.value,
+      ).runOnce();
+      expect(publish).not.toHaveBeenCalled();
+      if (stage === "running") {
+        await f.bridge.save(result, f.clock.value);
+        const execution = await f.bridge.executionState(attempt.commandId);
+        expect(
+          execution?.events.find((event) => event.eventId === result.eventId)
+            ?.disposition,
+        ).toBe("CONFLICT");
+        expect(execution?.command.executionStatus).toBe("RUNNING");
+      }
+      if (stage === "before-start") {
+        f.clock.value = new Date(attempt.startDeadline);
+      }
+      await f.repo.reconcile();
+      const after = (
+        await f.api.inject({ url: `/tasks/${task.taskId}` })
+      ).json();
+      expect(after).toMatchObject({
+        status: "WAITING_FOR_HUMAN",
+        outcome: "UNCERTAIN",
+        attempts: [
+          {
+            status: "UNCERTAIN",
+            configurationReportConflictEventIds: [report.eventId],
+          },
+        ],
+      });
+      expect(after.attempts[0].executionContext).toEqual(
+        before.attempts[0].executionContext,
+      );
+      expect(after.attempts[0].evaluations).toEqual(
+        before.attempts[0].evaluations,
+      );
+      expect(
+        after.attempts[0].evaluations.map(
+          (entry: typeof evaluation) => entry.evaluationId,
+        ),
+      ).toEqual(stage === "evaluating" ? [evaluation.evaluationId] : []);
+      expect((await f.post()).json()).toEqual({
+        error: "DEVICE_RESERVED_FOR_TASK",
+      });
+      const transitions = await db
+        .select()
+        .from(taskEvents)
+        .where(eq(taskEvents.taskId, task.taskId));
+      expect(transitions).toContainEqual(
+        expect.objectContaining({
+          kind: "STATE_CHANGED",
+          detail: expect.objectContaining({
+            reason: "CONFIGURATION_REPORT_CONFLICT",
+            configurationReportConflictEventIds: [report.eventId],
+          }),
+        }),
+      );
+      await expect(
+        db.insert(taskEvaluations).values({
+          ...evaluation,
+          evaluationId: randomUUID(),
+          evaluationKey: "b".repeat(64),
+        }),
+      ).rejects.toMatchObject({
+        cause: {
+          code: "23514",
+          message: "task configuration report is conflicted",
+        },
+      });
+    },
+  );
 
   it("refuses unknown model identity instead of assuming AI was unused", async () => {
     const f = await fixture({
