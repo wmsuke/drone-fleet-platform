@@ -64,7 +64,7 @@ QoS 1でも、操作が一度だけ実行されることや、ACKが必ず届く
 
 ### Phase 6のROS 2契約
 
-v0.6.0の起動・通信対応表・更新順と責務/保証範囲は[ROSデモ](ros-demo.md)を入口とする。現在のBridge 0.5.0 / Adapter・interfaces 0.4.0 / Profile 1.1.0と、全体のv0.6.0は別の識別子である。wireと実行時検証の正は`packages/protocol`で、Pythonは生成schemaと共通fixtureを使う。
+v0.6.0の起動・通信対応表・更新順と責務/保証範囲は[ROSデモ](ros-demo.md)を入口とする。Phase 6のリリース名v0.6.0と、Bridgeなどのpackage versionは別の識別子である。#224でBridgeを0.6.0、Gazebo Adapterを1.1.0へ更新した。wireと実行時検証の正は`packages/protocol`で、Pythonは生成schemaと共通fixtureを使う。
 
 #196で[ROS_HEALTHと機体側拒否の証拠](ros-recovery.md)をbridge-events v1へ追加した。healthはcommandを捏造せず、接続・観測鮮度・未解決goal・欠損件数を分離する。DB receiptまで再送し、新Bridgeのreadyは新鮮なhealthでも検証する。GOAL_REJECTEDは照合できた場合だけadapterDecisionのreason/CDR/hashを持つ。
 

@@ -44,4 +44,4 @@ AI非使用は `model.status=NOT_APPLICABLE` と空の `modelRefs` で表す。A
 
 試行の `evaluations` に評価結果、評価器、証拠、条件別判定を返す。各評価は同じattemptのcontextに外部キーで結び付く。再評価は `supersedes` を付けた別行で記録できる。評価の生成と復旧判断は後続Issueで実装する。
 
-Migration 0028は既存attemptにcontextを割り当て、当時のdesiredを `LEGACY_UNRECORDED` として保存する。保存済みの実行参照と一致する開始証拠があれば、最初に受信したeventを関連付ける。デプロイ時はTask受付を止め、旧APIとingestorを停止してからmigrationを適用する。その後に新API、ingestor、Bridge、Gazeboを起動する。
+Migration 0028は既存attemptにcontextを割り当て、当時のdesiredを `LEGACY_UNRECORDED` として保存する。保存済みの実行参照と一致する開始証拠があれば、最初に受信したeventを関連付ける。デプロイ時はTask受付を止め、旧APIとingestorを停止してからmigrationを適用する。その後に新APIとingestorを起動する。実行を停止確認した機体からBridge 0.6.0とGazebo Adapter 1.1.0へ更新する。停止未確認の機体では旧BridgeとAdapterを維持し、既存の証拠を照合する。

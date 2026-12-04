@@ -182,7 +182,9 @@ export function createRosCancelRepository(db: Database) {
           );
         if (
           configuration!.snapshot.bridge.status !== "KNOWN" ||
-          !["0.4.0", "0.5.0"].includes(configuration!.snapshot.bridge.version)
+          !["0.4.0", "0.5.0", "0.6.0"].includes(
+            configuration!.snapshot.bridge.version,
+          )
         )
           throw new RosCancelError(409, "ROS_CANCEL_UPGRADE_REQUIRED");
         const cancelId = randomUUID(),

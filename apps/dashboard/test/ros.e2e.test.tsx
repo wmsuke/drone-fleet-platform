@@ -70,7 +70,7 @@ it.skipIf(process.env.ROS_E2E_UI !== "true")(
           </MemoryRouter>
         </QueryClientProvider>,
       );
-      expect(await screen.findByText(/Bridge 0.5.0/)).toBeInTheDocument();
+      expect(await screen.findByText(/Bridge 0.6.0/)).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "再起動する" })).toBeDisabled();
       const sample = await fetchRosObservations(base, device);
       expect(sample?.[0]?.message.deviceId).toBe(device);

@@ -27,7 +27,7 @@ const component = z.discriminatedUnion("status", [
     .object({
       status: z.literal("KNOWN"),
       id,
-      version: z.enum(["0.2.0", "0.3.0", "0.4.0", "0.5.0"]),
+      version: z.enum(["0.2.0", "0.3.0", "0.4.0", "0.5.0", "0.6.0"]),
       releaseDigest: digest,
     })
     .strict(),

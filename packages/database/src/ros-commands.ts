@@ -88,7 +88,7 @@ export async function rosReadiness(
         ["1.0.0", "1.1.0"].includes(snapshot.adapter.version)));
   if (
     snapshot.bridge.status !== "KNOWN" ||
-    !["0.3.0", "0.4.0", "0.5.0"].includes(snapshot.bridge.version) ||
+    !["0.3.0", "0.4.0", "0.5.0", "0.6.0"].includes(snapshot.bridge.version) ||
     !compatibleAdapter
   )
     throw new RosCommandError("ROS_UPGRADE_REQUIRED");
@@ -117,7 +117,7 @@ export async function rosReadiness(
   await assertNoRosExecution(tx, [deviceId]);
   if (
     snapshot.bridge.status === "KNOWN" &&
-    snapshot.bridge.version === "0.5.0"
+    ["0.5.0", "0.6.0"].includes(snapshot.bridge.version)
   ) {
     const health = await createBridgeHealthRepository(tx as Database).get(
       deviceId,

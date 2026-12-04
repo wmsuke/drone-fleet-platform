@@ -46,6 +46,20 @@ def test_recovery_capable_versions_keep_original_goal(tmp_path):
     journal.close()
 
 
+@pytest.mark.parametrize("adapter_version", ["1.0.0", "1.1.0"])
+def test_current_bridge_prepares_supported_gazebo_adapter(tmp_path, adapter_version):
+    configuration, command, now = inputs()
+    configuration["bridge"]["version"] = "0.6.0"
+    configuration["profile"]["definition"]["version"] = "1.2.0"
+    configuration["adapter"].update(id="gazebo-x3", version=adapter_version)
+    command["expectedConfigurationId"] = digest(configuration)
+    journal, commands = open_journal(tmp_path, command["deviceId"])
+    try:
+        assert commands.prepare(command, configuration, now)["state"] == "READY"
+    finally:
+        journal.close()
+
+
 @pytest.mark.parametrize("boundary", ["READY", "SEND_INTENT", "ACCEPTED"])
 def test_restart_never_assigns_another_uuid(tmp_path, boundary):
     configuration, command, now = inputs()
