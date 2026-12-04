@@ -15,6 +15,8 @@ import {
   auditLogs,
   auditContext,
   bridgeDigest,
+  bridgeActionEvents,
+  bridgeCommandConfigurations,
   bridgeHealthEvents,
   commandOutbox,
   commands,
@@ -32,12 +34,15 @@ import {
   rosCommandTargets,
   rosObservations,
   taskAttempts,
+  taskEvaluations,
   taskEvents,
+  taskExecutionContexts,
   taskReservations,
   tasks,
 } from "@drone-fleet/database";
 import {
   bridgeConfigurationEventSchema,
+  bridgeActionEventSchema,
   bridgeHealthEventSchema,
   createCommandsTopic,
 } from "@drone-fleet/protocol";
@@ -83,6 +88,16 @@ describe.skipIf(!enabled)("Task admission with PostgreSQL", () => {
           .where(eq(tasks.deviceId, id))
       ).map((r) => r.id);
       if (ownTasks.length) {
+        const attempts = db
+          .select({ id: taskAttempts.attemptId })
+          .from(taskAttempts)
+          .where(inArray(taskAttempts.taskId, ownTasks));
+        await db
+          .delete(taskEvaluations)
+          .where(inArray(taskEvaluations.attemptId, attempts));
+        await db
+          .delete(taskExecutionContexts)
+          .where(inArray(taskExecutionContexts.attemptId, attempts));
         await db.delete(taskEvents).where(inArray(taskEvents.taskId, ownTasks));
         await db
           .delete(taskAttempts)
@@ -95,6 +110,20 @@ describe.skipIf(!enabled)("Task admission with PostgreSQL", () => {
       await db
         .delete(rosCommandTargets)
         .where(eq(rosCommandTargets.deviceId, id));
+      await db
+        .delete(bridgeCommandConfigurations)
+        .where(
+          inArray(
+            bridgeCommandConfigurations.commandId,
+            db
+              .select({ id: commands.commandId })
+              .from(commands)
+              .where(eq(commands.deviceId, id)),
+          ),
+        );
+      await db
+        .delete(bridgeActionEvents)
+        .where(eq(bridgeActionEvents.deviceId, id));
       await db.delete(commands).where(eq(commands.deviceId, id));
       await db.delete(otaReservations).where(eq(otaReservations.deviceId, id));
       await db.delete(otaTargets).where(eq(otaTargets.deviceId, id));
@@ -116,7 +145,9 @@ describe.skipIf(!enabled)("Task admission with PostgreSQL", () => {
     await database!.client.end();
   });
 
-  async function fixture() {
+  async function fixture(
+    ai: unknown = { status: "NOT_APPLICABLE", reason: "NOT_USED" },
+  ) {
     const deviceId = `task-${randomUUID().slice(0, 8)}`;
     ids.push(deviceId);
     const bridge = createBridgeRepository(db);
@@ -158,23 +189,32 @@ describe.skipIf(!enabled)("Task admission with PostgreSQL", () => {
     raw.configuration.adapter.version = "1.0.0";
     raw.configuration.bridge.version = "0.5.0";
     raw.configuration.serverInstanceId = randomUUID();
+    raw.configuration.ai = ai;
     raw.configurationId = bridgeDigest(raw.configuration);
     const journalId = randomUUID();
     let sequence = 0;
-    async function refresh() {
+    async function configurationReport(
+      configuration = raw.configuration,
+      configurationRevision = 1,
+    ) {
       const at = new Date(now().getTime() - 500);
-      await bridge.save(
-        bridgeConfigurationEventSchema.parse({
-          ...raw,
-          schemaVersion: 2,
-          journalId,
-          eventId: randomUUID(),
-          timestamp: at.toISOString(),
-          sequence: ++sequence,
-          reportSequence: sequence,
-        }),
-        at,
-      );
+      return bridgeConfigurationEventSchema.parse({
+        ...raw,
+        configuration,
+        configurationId: bridgeDigest(configuration),
+        configurationRevision,
+        schemaVersion: 2,
+        journalId,
+        eventId: randomUUID(),
+        timestamp: at.toISOString(),
+        sequence: ++sequence,
+        reportSequence: sequence,
+      });
+    }
+    async function refresh() {
+      const message = await configurationReport();
+      const at = new Date(message.timestamp);
+      await bridge.save(message, at);
       const q = {
         reason: "VALID" as const,
         stamp: { sec: 10, nanosec: 0 },
@@ -234,6 +274,7 @@ describe.skipIf(!enabled)("Task admission with PostgreSQL", () => {
         }),
         at,
       );
+      return message;
     }
     await refresh();
     const request = {
@@ -258,8 +299,193 @@ describe.skipIf(!enabled)("Task admission with PostgreSQL", () => {
       refresh,
       deviceId,
       command,
+      bridge,
+      raw,
+      journalId,
+      configurationReport,
     };
   }
+
+  it("retains the expected configuration and independently binds real start evidence for evaluation", async () => {
+    const f = await fixture();
+    const configurationId = f.raw.configurationId;
+    await f.bridge.desired(f.deviceId, 1, configurationId);
+    const response = await f.post();
+    expect(response.statusCode, response.body).toBe(202);
+    const task = response.json();
+    const attempt = task.attempts[0];
+    expect(attempt.executionContext).toMatchObject({
+      desired: { status: "PINNED", configurationId, revision: 1 },
+      expected: { configurationId },
+      applied: null,
+      model: { status: "NOT_APPLICABLE", reason: "NOT_USED" },
+      modelRefs: [],
+    });
+    const updatedConfig = {
+      ...f.raw.configuration,
+      serverInstanceId: randomUUID(),
+    };
+    const updatedId = bridgeDigest(updatedConfig);
+    await expect(f.bridge.desired(f.deviceId, 2, updatedId)).rejects.toThrow(
+      "ACTIVE_EXECUTION",
+    );
+
+    f.clock.value = new Date(f.clock.value.getTime() + 4000);
+    const freshReport = await f.refresh();
+    const startedAt = f.clock.value.toISOString();
+    const evidence = bridgeActionEventSchema.parse({
+      schemaVersion: 1,
+      kind: "FEEDBACK",
+      reason: "FEEDBACK",
+      deviceId: f.deviceId,
+      commandId: attempt.commandId,
+      eventId: randomUUID(),
+      goalId: randomUUID(),
+      sequence: 99,
+      sessionId: randomUUID(),
+      journalId: f.journalId,
+      configurationId,
+      serverInstanceId: f.raw.configuration.serverInstanceId,
+      timestamp: startedAt,
+      startedAt,
+      distanceMm: 42,
+    });
+    await f.bridge.save(evidence, f.clock.value);
+    await f.bridge.save(evidence, f.clock.value);
+    await f.repo.reconcile();
+    const running = (
+      await f.api.inject({ url: `/tasks/${task.taskId}` })
+    ).json();
+    const context = running.attempts[0].executionContext;
+    expect(context.expected).toEqual(attempt.executionContext.expected);
+    expect(context.applied).toMatchObject({
+      configurationId,
+      reportEventId: freshReport.eventId,
+      reportHash: bridgeDigest(freshReport),
+      startEventId: evidence.eventId,
+      startEventHash: bridgeDigest(evidence),
+      startedAt,
+      goalId: evidence.goalId,
+    });
+    expect(context.applied.reportEventId).not.toBe(
+      context.expected.reportEventId,
+    );
+    const evaluation = {
+      evaluationId: randomUUID(),
+      attemptId: attempt.attemptId,
+      executionContextId: attempt.executionContextId,
+      evaluationKey: "a".repeat(64),
+      outcome: "NEEDS_ASSESSMENT",
+      evaluator: context.evaluatorRef,
+      evidence: {
+        eventId: evidence.eventId,
+        payloadHash: bridgeDigest(evidence),
+      },
+      predicates: { stopped: "UNKNOWN" as const },
+      evaluatedAt: f.clock.value,
+    };
+    const other = await fixture();
+    const otherTask = (await other.post()).json();
+    await expect(
+      db.insert(taskEvaluations).values({
+        ...evaluation,
+        executionContextId: otherTask.attempts[0].executionContextId,
+      }),
+    ).rejects.toThrow();
+    await db.insert(taskEvaluations).values(evaluation);
+    await expect(
+      db
+        .update(taskExecutionContexts)
+        .set({ desired: { status: "UNSET" } })
+        .where(eq(taskExecutionContexts.attemptId, attempt.attemptId)),
+    ).rejects.toThrow();
+    await expect(
+      db
+        .update(taskEvaluations)
+        .set({ outcome: "PASS" })
+        .where(eq(taskEvaluations.evaluationId, evaluation.evaluationId)),
+    ).rejects.toThrow();
+
+    // Allow a later deployment only after the existing execution is stopped.
+    await db
+      .update(rosCommandTargets)
+      .set({ stopConfirmed: true })
+      .where(eq(rosCommandTargets.commandId, attempt.commandId));
+    await db
+      .update(bridgeCommandConfigurations)
+      .set({ stopConfirmed: true })
+      .where(eq(bridgeCommandConfigurations.commandId, attempt.commandId));
+    await f.bridge.desired(f.deviceId, 2, updatedId);
+    const nextReport = await f.configurationReport(updatedConfig, 2);
+    await f.bridge.save(nextReport, f.clock.value);
+    expect((await f.bridge.get(f.deviceId))?.reported?.configurationId).toBe(
+      updatedId,
+    );
+    const read = (await f.api.inject({ url: `/tasks/${task.taskId}` })).json();
+    expect(read.attempts[0].executionContext).toEqual(context);
+    expect(read.attempts[0].evaluations).toEqual([
+      { ...evaluation, supersedes: null, evaluatedAt: startedAt },
+    ]);
+  });
+
+  it("refuses unknown model identity instead of assuming AI was unused", async () => {
+    const f = await fixture({
+      status: "UNKNOWN",
+      reason: "VERSION_UNREPORTED",
+    });
+    const response = await f.post();
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toEqual({ error: "TASK_MODEL_VERSION_UNKNOWN" });
+    expect(
+      await db.select().from(tasks).where(eq(tasks.deviceId, f.deviceId)),
+    ).toEqual([]);
+  });
+
+  it("blocks publication on expired and conflicting configuration reports", async () => {
+    const f = await fixture();
+    const task = (await f.post()).json();
+    const attempt = task.attempts[0];
+    const publish = vi.fn(async () => {});
+    const outbox = createCommandOutbox(
+      database!.client,
+      publish,
+      undefined,
+      () => f.clock.value,
+    );
+    f.clock.value = new Date(f.clock.value.getTime() + 15000);
+    await outbox.runOnce();
+    expect(publish).not.toHaveBeenCalled();
+
+    const fresh = await f.refresh();
+    expect(
+      await f.bridge.save({ ...fresh, sessionId: randomUUID() }, f.clock.value),
+    ).toBeNull();
+    await outbox.runOnce();
+    expect(publish).not.toHaveBeenCalled();
+    await f.refresh();
+    const replacement = await f.configurationReport(
+      { ...f.raw.configuration, serverInstanceId: randomUUID() },
+      2,
+    );
+    await f.bridge.save(replacement, f.clock.value);
+    expect((await f.bridge.history(f.deviceId, 1))[0]?.disposition).toBe(
+      "ACTIVE_EXECUTION",
+    );
+    await outbox.runOnce();
+    expect(publish).not.toHaveBeenCalled();
+    expect(
+      (
+        await db
+          .select()
+          .from(commandOutbox)
+          .where(eq(commandOutbox.commandId, attempt.commandId))
+      )[0]?.attempts,
+    ).toBe(0);
+
+    await f.refresh();
+    await outbox.runOnce();
+    expect(publish).toHaveBeenCalledTimes(1);
+  });
 
   it("accepts parallel replay once and returns immutable definition and attempt history", async () => {
     const f = await fixture();

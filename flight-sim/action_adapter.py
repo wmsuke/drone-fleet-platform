@@ -122,9 +122,10 @@ class FlightAdapter(ReferenceAdapter):
             "deviceId": s.config.device_id, "namespace": self.get_namespace(),
             "serverInstanceId": s.server_id, "adapterConfigurationId": s.config.digest,
             "homeId": s.home_id, "profile": {"definition": definition, "digest": digest(definition)},
-            "adapter": {"status": "KNOWN", "id": "gazebo-x3", "version": "1.0.0",
+            "adapter": {"status": "KNOWN", "id": "gazebo-x3", "version": "1.1.0",
                         "releaseDigest": self.manifest["adapter"]},
             "runtime": self.manifest["runtime"],
+            "simulation": self.manifest["simulation"],
             "operatingPolicy": policy("gazebo-x3-operation"),
             "safetyConfig": policy("gazebo-x3-safety"),
             "ai": {"status": "NOT_APPLICABLE", "reason": "NOT_USED"},
@@ -254,7 +255,7 @@ class FlightAdapter(ReferenceAdapter):
         return self.finish(handle, "abort", "SERVER_SHUTDOWN", started, 0.0)
 
 
-def identity(state, package_sha, world_sha):
+def identity(state, runtime_inputs):
     import platform
     adapter_sha = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
     controller = hashlib.sha256(Path("/opt/flight/smoke.py").read_bytes()).hexdigest()
@@ -263,13 +264,13 @@ def identity(state, package_sha, world_sha):
     contact = hashlib.sha256(
         Path("/opt/flight-contact/build/libfleet_contact_monitor.so").read_bytes()
     ).hexdigest()
-    runtime_sha = digest({"packages": package_sha, "world": world_sha, "adapter": adapter_sha,
-                          "controller": controller, "contact": contact, "evidence": evidence,
-                          "observations": observations})
+    simulation = {**runtime_inputs, "adapter": adapter_sha, "controller": controller,
+                  "contact": contact, "evidence": evidence, "observations": observations}
+    runtime_sha = digest(simulation)
     state.config = SimpleNamespace(device_id=state.config.device_id, scenario="success",
         result_cache_sec=900.0, digest=digest({"runtime": runtime_sha, "homeId": state.home_id,
         "homeMm": [round(v * 1000) for v in state.vehicle.home]}))
-    return {"adapter": adapter_sha, "runtime": {
+    return {"adapter": adapter_sha, "simulation": simulation, "runtime": {
         "status": "KNOWN", "manifestDigest": runtime_sha, "rosDistro": "jazzy",
         "rmw": "rmw_fastrtps_cpp", "python": platform.python_version(),
         "architecture": {"aarch64": "arm64", "x86_64": "amd64"}[platform.machine()],

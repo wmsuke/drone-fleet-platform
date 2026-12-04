@@ -85,7 +85,7 @@ export async function rosReadiness(
       ["0.3.0", "0.4.0"].includes(snapshot.adapter.version)) ||
       (profile.version === "1.2.0" &&
         snapshot.adapter.id === "gazebo-x3" &&
-        snapshot.adapter.version === "1.0.0"));
+        ["1.0.0", "1.1.0"].includes(snapshot.adapter.version)));
   if (
     snapshot.bridge.status !== "KNOWN" ||
     !["0.3.0", "0.4.0", "0.5.0"].includes(snapshot.bridge.version) ||

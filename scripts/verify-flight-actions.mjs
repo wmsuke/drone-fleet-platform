@@ -160,8 +160,46 @@ async function verifyTask() {
   assert.equal(task.outcome, null);
   assert.equal(task.attempts.length, 1);
   const taskExecution = await execution(attempts[0].commandId);
-  assert.equal(taskExecution.command.executionStatus, "SUCCEEDED");
+  assert.equal(
+    taskExecution.command.executionStatus,
+    "SUCCEEDED",
+    JSON.stringify(
+      taskExecution.events.map(({ disposition, message }) => ({
+        disposition,
+        kind: message.kind,
+        reason: message.reason,
+      })),
+    ),
+  );
   assert.equal(task.attempts[0].goalId, taskExecution.target.goalId);
+  const context = task.attempts[0].executionContext;
+  assert.equal(
+    task.attempts[0].executionContextId,
+    attempts[0].executionContextId,
+  );
+  assert.equal(context.applied.goalId, taskExecution.target.goalId);
+  assert.equal(
+    context.applied.configurationId,
+    context.expected.configurationId,
+  );
+  const startEvidence = taskExecution.events.find(
+    (event) => event.eventId === context.applied.startEventId,
+  );
+  assert.equal(startEvidence?.disposition, "APPLIED");
+  assert.equal(startEvidence.payloadHash, context.applied.startEventHash);
+  assert.equal(startEvidence.message.startedAt, context.applied.startedAt);
+  assert.equal(
+    context.configuration.serverInstanceId,
+    task.attempts[0].serverInstanceId,
+  );
+  assert.equal(context.configuration.simulation.scenario, "return-home");
+  assert.equal(context.configuration.simulation.physicsStepUs, 1000);
+  assert.equal(context.configuration.simulation.seed, 42);
+  assert.deepEqual(context.model, {
+    status: "NOT_APPLICABLE",
+    reason: "NOT_USED",
+  });
+  assert.deepEqual(context.modelRefs, []);
   return task;
 }
 

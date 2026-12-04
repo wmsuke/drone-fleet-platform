@@ -9,6 +9,8 @@ import signal
 import subprocess
 import time
 import uuid
+import xml.etree.ElementTree as ET
+from decimal import Decimal
 from pathlib import Path
 
 from geometry_msgs.msg import Twist
@@ -37,6 +39,8 @@ if args.serve and not args.with_battery:
 if args.with_battery and not args.fleet_device:
     parser.error('--with-battery requires --fleet-device')
 world = root / ('action.sdf' if args.serve else 'battery.sdf' if args.with_battery else 'probe.sdf')
+seed = 42
+physics_step = Decimal(ET.parse(world).findtext("./world/physics/max_step_size"))
 latest_contact = None
 contact_at = 0.0
 contact_topic = '/fleet_x3_contacts'
@@ -64,11 +68,11 @@ samples = []
 clocks = []
 result = {
     'status': 'FAILED', 'batteryEnabled': args.with_battery, 'worldInstanceId': run_id, 'clockEpoch': 0,
-    'scenario': 'missing-odometry' if args.expect_ready_timeout else 'ascent-hover',
+    'scenario': 'return-home' if args.serve else 'missing-odometry' if args.expect_ready_timeout else 'ascent-hover',
     'packagesSha256': hashlib.sha256(Path('/opt/flight/packages.tsv').read_bytes()).hexdigest(),
     'worldSha256': hashlib.sha256(world.read_bytes()).hexdigest(),
-    'seed': 42, 'world': 'multicopter', 'spawnPositionM': [0, 0, 1],
-    'nominalHomeM': [0, 0, 1], 'physicsStepS': 0.001,
+    'seed': seed, 'world': 'multicopter', 'spawnPositionM': [0, 0, 1],
+    'nominalHomeM': [0, 0, 1], 'physicsStepS': float(physics_step),
 }
 node = None
 
@@ -143,7 +147,7 @@ def spin_sim(seconds, command):
 
 
 try:
-    launch('gazebo', ['gz', 'sim', '-s', '-r', '-v', '3', '--seed', '42', str(world)])
+    launch('gazebo', ['gz', 'sim', '-s', '-r', '-v', '3', '--seed', str(seed), str(world)])
     launch('bridge', [
         'ros2', 'run', 'ros_gz_bridge', 'parameter_bridge',
         '/model/x3/odometry@nav_msgs/msg/Odometry[gz.msgs.Odometry',
@@ -263,7 +267,12 @@ try:
         assert after["position"][2] - home[2] >= 0.5
         state = FlightState(args.fleet_device, home, home_orientation, result["worldSha256"])
         state.server_id = run_id
-        manifest = identity(state, result["packagesSha256"], result["worldSha256"])
+        manifest = identity(state, {
+            "packages": result["packagesSha256"], "world": result["worldSha256"],
+            "modelArchive": hashlib.sha256((root / "x3.zip").read_bytes()).hexdigest(),
+            "physicsStepUs": int(physics_step * 1_000_000), "seed": seed,
+            "scenario": result["scenario"], "clockEpoch": result["clockEpoch"],
+        })
         assert latest_contact is not None and not latest_contact.contacts
         state.contact_at = contact_at
         state.clock_ns, state.clock_at = round(clocks[-1] * 1e9), time.monotonic()

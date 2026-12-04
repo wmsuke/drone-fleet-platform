@@ -824,7 +824,14 @@
                         },
                         "version": {
                           "type": "string",
-                          "enum": ["0.2.0", "0.3.0", "0.4.0", "0.5.0", "1.0.0"]
+                          "enum": [
+                            "0.2.0",
+                            "0.3.0",
+                            "0.4.0",
+                            "0.5.0",
+                            "1.0.0",
+                            "1.1.0"
+                          ]
                         },
                         "releaseDigest": {
                           "type": "string",
@@ -1087,6 +1094,7 @@
                   "required": ["status", "reason"],
                   "additionalProperties": false
                 },
+                "simulation": { "not": {} },
                 "bridge": {
                   "oneOf": [
                     {
@@ -1382,7 +1390,14 @@
                         },
                         "version": {
                           "type": "string",
-                          "enum": ["0.2.0", "0.3.0", "0.4.0", "0.5.0", "1.0.0"]
+                          "enum": [
+                            "0.2.0",
+                            "0.3.0",
+                            "0.4.0",
+                            "0.5.0",
+                            "1.0.0",
+                            "1.1.0"
+                          ]
                         },
                         "releaseDigest": {
                           "type": "string",
@@ -1637,12 +1652,84 @@
                   ]
                 },
                 "ai": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "const": "NOT_APPLICABLE"
+                        },
+                        "reason": { "type": "string", "const": "NOT_USED" }
+                      },
+                      "required": ["status", "reason"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "status": { "type": "string", "const": "UNKNOWN" },
+                        "reason": {
+                          "type": "string",
+                          "enum": ["VERSION_UNREPORTED", "IDENTITY_UNAVAILABLE"]
+                        }
+                      },
+                      "required": ["status", "reason"],
+                      "additionalProperties": false
+                    }
+                  ]
+                },
+                "simulation": {
                   "type": "object",
                   "properties": {
-                    "status": { "type": "string", "const": "NOT_APPLICABLE" },
-                    "reason": { "type": "string", "const": "NOT_USED" }
+                    "packages": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    },
+                    "world": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+                    "adapter": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    },
+                    "controller": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    },
+                    "contact": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    },
+                    "evidence": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    },
+                    "observations": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    },
+                    "modelArchive": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    },
+                    "physicsStepUs": { "type": "number", "const": 1000 },
+                    "seed": { "type": "number", "const": 42 },
+                    "scenario": { "type": "string", "const": "return-home" },
+                    "clockEpoch": { "type": "number", "const": 0 }
                   },
-                  "required": ["status", "reason"],
+                  "required": [
+                    "packages",
+                    "world",
+                    "adapter",
+                    "controller",
+                    "contact",
+                    "evidence",
+                    "observations",
+                    "modelArchive",
+                    "physicsStepUs",
+                    "seed",
+                    "scenario",
+                    "clockEpoch"
+                  ],
                   "additionalProperties": false
                 },
                 "bridge": {

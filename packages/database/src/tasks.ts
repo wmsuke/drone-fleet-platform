@@ -3,6 +3,7 @@ import { and, asc, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import {
   createCommandsTopic,
   returnHomeTaskDefinition,
+  taskModelContextSchema,
   type TaskRequest,
 } from "@drone-fleet/protocol";
 import { appendAudit } from "./audit.js";
@@ -16,14 +17,21 @@ import {
 } from "./ros-commands.js";
 import {
   commandOutbox,
+  bridgeActionEvents,
+  bridgeCommandConfigurations,
+  bridgeConfigurations,
+  bridgeReports,
   commands,
   devices,
   rosCommandTargets,
   taskAttempts,
   taskEvents,
+  taskEvaluations,
+  taskExecutionContexts,
   taskReservations,
   tasks,
 } from "./schema.js";
+import { alias } from "drizzle-orm/pg-core";
 
 export class TaskAdmissionError extends Error {
   constructor(
@@ -51,6 +59,8 @@ export async function assertNotTaskReserved(
     .limit(1);
   if (reservation) throw new RosCommandError("DEVICE_RESERVED_FOR_TASK");
 }
+
+const appliedReports = alias(bridgeReports, "task_applied_reports");
 
 function history(tx: Pick<Database, "select">, taskId: string) {
   return tx
@@ -80,6 +90,24 @@ function history(tx: Pick<Database, "select">, taskId: string) {
         deliveryStatus: commands.status,
         executionStatus: commands.executionStatus,
       },
+      context: taskExecutionContexts,
+      configuration: bridgeConfigurations.snapshot,
+      expected: {
+        configurationId: rosCommandTargets.configurationId,
+        reportEventId: bridgeReports.eventId,
+        reportHash: bridgeReports.payloadHash,
+        reportedAt: bridgeReports.receivedAt,
+      },
+      applied: {
+        configurationId: bridgeCommandConfigurations.configurationId,
+        goalId: bridgeCommandConfigurations.goalId,
+        startedAt: bridgeCommandConfigurations.startedAt,
+        reportEventId: appliedReports.eventId,
+        reportHash: appliedReports.payloadHash,
+        reportedAt: appliedReports.receivedAt,
+        startEventId: bridgeCommandConfigurations.startEventId,
+        startEventHash: bridgeActionEvents.payloadHash,
+      },
     })
     .from(tasks)
     .innerJoin(taskAttempts, eq(taskAttempts.taskId, tasks.taskId))
@@ -88,6 +116,33 @@ function history(tx: Pick<Database, "select">, taskId: string) {
       eq(rosCommandTargets.commandId, taskAttempts.commandId),
     )
     .innerJoin(commands, eq(commands.commandId, taskAttempts.commandId))
+    .innerJoin(
+      taskExecutionContexts,
+      eq(taskExecutionContexts.attemptId, taskAttempts.attemptId),
+    )
+    .innerJoin(
+      bridgeConfigurations,
+      eq(
+        bridgeConfigurations.configurationId,
+        rosCommandTargets.configurationId,
+      ),
+    )
+    .innerJoin(
+      bridgeReports,
+      eq(bridgeReports.eventId, rosCommandTargets.reportEventId),
+    )
+    .leftJoin(
+      bridgeCommandConfigurations,
+      eq(bridgeCommandConfigurations.commandId, taskAttempts.commandId),
+    )
+    .leftJoin(
+      appliedReports,
+      eq(appliedReports.eventId, bridgeCommandConfigurations.reportEventId),
+    )
+    .leftJoin(
+      bridgeActionEvents,
+      eq(bridgeActionEvents.eventId, bridgeCommandConfigurations.startEventId),
+    )
     .where(eq(tasks.taskId, taskId))
     .orderBy(asc(taskAttempts.attemptNumber));
 }
@@ -96,7 +151,48 @@ async function find(tx: Pick<Database, "select">, taskId: string) {
   const rows = await history(tx, taskId);
   const first = rows[0];
   if (!first) return null;
-  return { ...first.task, attempts: rows.map(({ attempt }) => attempt) };
+  const evaluations = await tx
+    .select()
+    .from(taskEvaluations)
+    .where(
+      inArray(
+        taskEvaluations.attemptId,
+        rows.map(({ attempt }) => attempt.attemptId),
+      ),
+    )
+    .orderBy(
+      asc(taskEvaluations.evaluatedAt),
+      asc(taskEvaluations.evaluationId),
+    );
+  return {
+    ...first.task,
+    attempts: rows.map(
+      ({ attempt, context, configuration, expected, applied }) => ({
+        ...attempt,
+        executionContextId: context.executionContextId,
+        executionContext: {
+          desired: context.desired,
+          expected,
+          applied: applied.startedAt ? applied : null,
+          configuration,
+          home: {
+            homeId: configuration.homeId,
+            frameId: configuration.namespace.slice(1) + "/map",
+            worldInstanceId: configuration.serverInstanceId,
+          },
+          evaluatorRef: first.task.definition.evaluatorRef,
+          recoveryPolicyRef: first.task.definition.recoveryPolicyRef,
+          ...taskModelContextSchema.parse({
+            model: configuration.ai,
+            modelRefs: [],
+          }),
+        },
+        evaluations: evaluations.filter(
+          (evaluation) => evaluation.attemptId === attempt.attemptId,
+        ),
+      }),
+    ),
+  };
 }
 
 function appendTaskEvent(
@@ -151,6 +247,14 @@ export function createTaskRepository(db: Database, now = () => new Date()) {
           "gazebo_x3"
         )
           throw new TaskAdmissionError(409, "TASK_CAPABILITY_UNSUPPORTED");
+        const snapshot = readiness.configuration.snapshot;
+        if (snapshot.ai.status === "UNKNOWN")
+          throw new TaskAdmissionError(409, "TASK_MODEL_VERSION_UNKNOWN");
+        const [configuration] = await tx.execute<{ current: boolean }>(
+          sql`SELECT task_configuration_current(${deviceId}, ${readiness.configuration.configurationId}, ${createdAt.toISOString()}::timestamptz) AS current`,
+        );
+        if (!configuration?.current)
+          throw new TaskAdmissionError(409, "ROS_CONFIGURATION_UNAVAILABLE");
         // Publish failures do not prove non-delivery before the command expires.
         const [legacy] = await tx
           .select({ id: commands.commandId })
@@ -171,13 +275,13 @@ export function createTaskRepository(db: Database, now = () => new Date()) {
         const taskId = randomUUID(),
           attemptId = randomUUID(),
           commandId = randomUUID();
+        const executionContextId = randomUUID();
         const reservationId = randomUUID();
         const expiresAt = new Date(createdAt.getTime() + 30_000);
         const deadline = new Date(
           createdAt.getTime() +
             returnHomeTaskDefinition.constraints.wallDeadlineMs,
         );
-        const snapshot = readiness.configuration.snapshot;
         const definition = {
           ...returnHomeTaskDefinition,
           home: {
@@ -225,6 +329,17 @@ export function createTaskRepository(db: Database, now = () => new Date()) {
           startDeadline: expiresAt,
           resultDeadline: new Date(payload.resultDeadline),
         });
+        await tx.insert(taskExecutionContexts).values({
+          executionContextId,
+          attemptId,
+          desired: readiness.head.desiredId
+            ? {
+                status: "PINNED",
+                configurationId: readiness.head.desiredId,
+                revision: readiness.head.desiredRevision,
+              }
+            : { status: "UNSET" },
+        });
         await tx.insert(commandOutbox).values({
           commandId,
           topic: createCommandsTopic(deviceId),
@@ -235,6 +350,7 @@ export function createTaskRepository(db: Database, now = () => new Date()) {
         });
         await appendTaskEvent(tx, taskId, attemptId, 1, "ACCEPTED", createdAt, {
           commandId,
+          executionContextId,
         });
         await appendAudit(tx, {
           action: "task.accepted",

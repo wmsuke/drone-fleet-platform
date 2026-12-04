@@ -1,5 +1,32 @@
 import { z } from "zod";
 import { messageBaseSchema } from "./common.js";
+import { bridgeAiSchema } from "./bridge.js";
+
+const configurationDigest = z.string().regex(/^[0-9a-f]{64}$/);
+
+export const taskModelContextSchema = z
+  .object({
+    model: bridgeAiSchema,
+    modelRefs: z.tuple([]),
+  })
+  .strict();
+
+export const taskDesiredConfigurationSchema = z.discriminatedUnion("status", [
+  z.object({ status: z.literal("LEGACY_UNRECORDED") }).strict(),
+  z.object({ status: z.literal("UNSET") }).strict(),
+  z
+    .object({
+      status: z.literal("PINNED"),
+      configurationId: configurationDigest,
+      revision: z.number().int().positive().safe(),
+    })
+    .strict(),
+]);
+
+export type TaskModelContext = z.infer<typeof taskModelContextSchema>;
+export type TaskDesiredConfiguration = z.infer<
+  typeof taskDesiredConfigurationSchema
+>;
 
 export const taskRequestSchema = z
   .object({

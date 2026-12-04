@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { and, asc, between, eq, lte, sql } from "drizzle-orm";
+import { and, asc, between, desc, eq, lte, sql } from "drizzle-orm";
 import {
   canonicalBridgeJson,
   type BridgeActionEvent,
@@ -17,6 +17,7 @@ import {
   bridgeCancelEvents,
   rosCommandCancels,
   bridgeHealthEvents,
+  taskAttempts,
   simulationEvidenceEvents,
 } from "./schema.js";
 import type { Database } from "./connection.js";
@@ -167,33 +168,73 @@ async function simulationStopCoverage(
   return batches.length === (end - start) / 10 + 1 ? "APPLIED" : "PENDING";
 }
 
-// API受付時の不変report/configを使い、実ROS startedAtが得られたときだけ作る。
+// 実ROS startedAtが得られた時だけ、開始証拠とその時点の構成報告を保存する。
 export async function bindExecution(
   tx: Transaction,
   target: typeof targets.$inferSelect,
   message: BridgeActionEvent,
   startedAt: Date,
 ) {
-  await tx
+  const [bound] = await tx
+    .select()
+    .from(bindings)
+    .where(eq(bindings.commandId, target.commandId));
+  if (bound)
+    return (
+      bound.goalId === message.goalId &&
+      bound.configurationId === target.configurationId &&
+      bound.startedAt.getTime() === startedAt.getTime()
+    );
+
+  const [task] = await tx
+    .select({ id: taskAttempts.attemptId })
+    .from(taskAttempts)
+    .where(eq(taskAttempts.commandId, target.commandId));
+  let reportEventId = target.reportEventId;
+  if (task) {
+    const at = startedAt.toISOString();
+    const [report] = await tx
+      .select({
+        id: bridgeReports.eventId,
+        disposition: bridgeReports.disposition,
+        configurationId: sql<string>`${bridgeReports.message}->>'configurationId'`,
+        conflicted: sql<boolean>`EXISTS (SELECT 1 FROM ${conflicts} WHERE ${conflicts.eventId} = ${bridgeReports.eventId})`,
+      })
+      .from(bridgeReports)
+      .where(
+        and(
+          eq(bridgeReports.deviceId, target.deviceId),
+          sql`${bridgeReports.disposition} NOT IN ('STALE', 'JOURNAL_MISMATCH')`,
+          sql`${bridgeReports.message}->>'journalId' = ${message.journalId}`,
+          sql`(${bridgeReports.message}->>'timestamp')::timestamptz <= ${at}::timestamptz`,
+          sql`(${bridgeReports.message}->>'timestamp')::timestamptz > ${at}::timestamptz - interval '15 seconds'`,
+          sql`${bridgeReports.receivedAt} > ${at}::timestamptz - interval '15 seconds'`,
+        ),
+      )
+      .orderBy(desc(sql`(${bridgeReports.message}->>'reportSequence')::bigint`))
+      .limit(1);
+    if (
+      !report ||
+      report.disposition !== "CURRENT" ||
+      report.configurationId !== target.configurationId ||
+      report.conflicted
+    )
+      return false;
+    reportEventId = report.id;
+  }
+  const inserted = await tx
     .insert(bindings)
     .values({
       commandId: target.commandId,
       goalId: message.goalId,
       configurationId: target.configurationId,
-      reportEventId: target.reportEventId,
+      reportEventId,
       startedAt,
+      startEventId: task ? message.eventId : null,
     })
-    .onConflictDoNothing();
-  const [bound] = await tx
-    .select()
-    .from(bindings)
-    .where(eq(bindings.commandId, target.commandId));
-  return (
-    bound?.goalId === message.goalId &&
-    bound.configurationId === target.configurationId &&
-    bound.reportEventId === target.reportEventId &&
-    bound.startedAt.getTime() === startedAt.getTime()
-  );
+    .onConflictDoNothing()
+    .returning({ commandId: bindings.commandId });
+  return inserted.length === 1;
 }
 export function createBridgeExecutionRepository(db: Database) {
   return {

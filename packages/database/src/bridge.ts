@@ -23,6 +23,7 @@ import {
   rosCommandCancels,
   bridgeHealthEvents,
   simulationEvidenceEvents,
+  taskAttempts,
 } from "./schema.js";
 import type { Database } from "./connection.js";
 import { appendAudit } from "./audit.js";
@@ -43,6 +44,22 @@ function verified(configuration: BridgeConfiguration, deviceId: string) {
       `/fleet/d_${Buffer.from(deviceId, "ascii").toString("hex")}` ||
     bridgeDigest(configuration.profile.definition) !==
       configuration.profile.digest
+  )
+    return false;
+  const reportsSimulation =
+    configuration.adapter.status === "KNOWN" &&
+    configuration.adapter.id === "gazebo-x3" &&
+    configuration.adapter.version === "1.1.0";
+  if (reportsSimulation !== !!configuration.simulation) return false;
+  if (
+    configuration.simulation &&
+    (configuration.profile.definition.model !== "gazebo_x3" ||
+      configuration.runtime.status !== "KNOWN" ||
+      configuration.adapter.status !== "KNOWN" ||
+      configuration.simulation.adapter !==
+        configuration.adapter.releaseDigest ||
+      bridgeDigest(configuration.simulation) !==
+        configuration.runtime.manifestDigest)
   )
     return false;
   return [configuration.operatingPolicy, configuration.safetyConfig].every(
@@ -170,6 +187,11 @@ export function createBridgeRepository(db: Database) {
         if (old) {
           if (old.payloadHash !== payloadHash) {
             await tx
+              .select({ deviceId: devices.deviceId })
+              .from(devices)
+              .where(eq(devices.deviceId, old.deviceId))
+              .for("update");
+            await tx
               .insert(conflicts)
               .values({ eventId: message.eventId, payloadHash, receivedAt });
             return null;
@@ -224,6 +246,13 @@ export function createBridgeRepository(db: Database) {
             message.configurationId
         )
           conflict = true;
+        if (
+          head!.journalId === message.journalId &&
+          message.reportSequence > head!.reportSequence &&
+          message.configurationRevision === head!.configurationRevision &&
+          message.configurationId !== head!.configurationId
+        )
+          conflict = true;
         const [active] = await tx
           .select({ commandId: bindings.commandId })
           .from(bindings)
@@ -248,9 +277,7 @@ export function createBridgeRepository(db: Database) {
           .limit(1);
         const stale =
           message.configurationRevision < head!.configurationRevision ||
-          message.reportSequence <= head!.reportSequence ||
-          (message.configurationRevision === head!.configurationRevision &&
-            message.configurationId !== head!.configurationId);
+          message.reportSequence <= head!.reportSequence;
         const clockInvalid =
           Math.abs(
             receivedAt.getTime() - new Date(message.timestamp).getTime(),
@@ -368,6 +395,25 @@ export function createBridgeRepository(db: Database) {
             head!.desiredId !== configurationId)
         )
           throw new BridgeConfigurationError("DESIRED_CONFLICT");
+        if (head!.configurationId !== configurationId) {
+          const [activeTask] = await tx
+            .select({ id: taskAttempts.attemptId })
+            .from(rosCommandTargets)
+            .innerJoin(
+              taskAttempts,
+              eq(taskAttempts.commandId, rosCommandTargets.commandId),
+            )
+            .where(
+              and(
+                eq(rosCommandTargets.deviceId, deviceId),
+                eq(rosCommandTargets.stopConfirmed, false),
+                eq(rosCommandTargets.notStarted, false),
+              ),
+            )
+            .limit(1);
+          if (activeTask)
+            throw new BridgeConfigurationError("ACTIVE_EXECUTION");
+        }
         await tx
           .update(heads)
           .set({ desiredId: configurationId, desiredRevision: revision })
